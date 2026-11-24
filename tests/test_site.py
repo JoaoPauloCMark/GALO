@@ -15,6 +15,7 @@ import functools
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -390,7 +391,13 @@ class TestGeracaoDoSiteEstatico(unittest.TestCase):
             with open(os.path.join(destino, "index.html"), encoding="utf-8") as f:
                 inicio = f.read()
             self.assertIn('href="/GALO/experimente"', inicio)
-            self.assertIn('src="/GALO/estatico/compilador.js"', inicio)
+            # Todo arquivo que a página carrega leva a mesma marca (?v=...), tirada do conteúdo:
+            # assim o navegador não mistura a página nova com um estilo antigo do cache.
+            marcas = set(re.findall(r'(?:src|href)="/GALO/(?:estatico/(?:estilo\.css|compilador\.js|favicon\.svg)'
+                                    r'|_galo/galo\.js|js/inicio\.galoc)\?v=([0-9a-f]{12})"', inicio))
+            self.assertEqual(len(marcas), 1, marcas)
+            for arquivo in ("estatico/estilo.css", "estatico/compilador.js", "_galo/galo.js", "js/inicio.galoc"):
+                self.assertIn(f'"/GALO/{arquivo}?v=', inicio)
             self.assertNotIn('href="/experimente"', inicio)
             import zipfile
             with zipfile.ZipFile(os.path.join(destino, "_galo", "compilador.zip")) as z:

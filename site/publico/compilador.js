@@ -8,7 +8,9 @@
 (function () {
   'use strict';
   const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/';
-  const ZIP = new URL('../_galo/compilador.zip', document.currentScript.src).href;
+  // A marca de versão (?v=...) deste arquivo vale também para o zip do compilador.
+  const ZIP = new URL('../_galo/compilador.zip' + new URL(document.currentScript.src).search,
+                      document.currentScript.src).href;
   let pronto = null;
 
   function carregarScript(src) {

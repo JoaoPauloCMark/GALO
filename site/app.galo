@@ -140,7 +140,14 @@ função _código_do_pedido(pedido)
     retorne corpo.código
 fim
 
-função criar_app(base como texto = "", estatico como booleano = falso)
+# marca: impressão digital dos arquivos (estilo, galo.js, programas do navegador). Vai no fim
+# dos endereços (?v=...) para o navegador baixar a versão nova a cada publicação em vez de
+# misturar a página nova com arquivos antigos guardados no cache.
+função criar_app(base como texto = "", estatico como booleano = falso, marca como texto = "")
+    defina sufixo como ""
+    se marca != "" então
+        sufixo = "?v=" + marca
+    fim
     defina exemplos como carregar_exemplos("exemplos")
     defina por_id como {}
     para cada ex em exemplos faça
@@ -157,7 +164,7 @@ função criar_app(base como texto = "", estatico como booleano = falso)
     # Dados que todas as páginas usam (cabeçalho e rodapé).
     função página(título como texto, descrição como texto, script como texto, extras como mapa) retorna mapa
         defina d como {
-            "titulo": título, "descricao": descrição, "script": base + script, "versao": VERSÃO,
+            "titulo": título, "descricao": descrição, "script": base + script + sufixo, "versao": VERSÃO, "v": sufixo,
             "base": base, "estatico": estatico, "repositorio": REPOSITÓRIO,
             "ativo_experimente": "", "ativo_painel": ""
         }

@@ -5,8 +5,8 @@
     <p>GALO {{ versao }}</p>
   </div>
 </footer>
-{% se estatico %}<script src="{{ base }}/estatico/compilador.js"></script>{% fim %}
-<script src="{{ base }}/_galo/galo.js"></script>
+{% se estatico %}<script src="{{ base }}/estatico/compilador.js{{ v }}"></script>{% fim %}
+<script src="{{ base }}/_galo/galo.js{{ v }}"></script>
 <script type="application/galo" src="{{ script }}"></script>
 </body>
 </html>

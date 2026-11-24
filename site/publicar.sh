@@ -17,9 +17,6 @@ rm -rf "$DESTINO"
 mkdir -p "$DESTINO/experimente" "$DESTINO/painel" "$DESTINO/js" "$DESTINO/_galo" "$DESTINO/estatico"
 cd "$RAIZ"
 
-echo "Páginas:"
-DESTINO="$DESTINO" BASE="$BASE" GALO_SEM_COR=1 "$PY" -m galo executar site/gerar_estatico.galo
-
 echo "Programas do navegador:"
 for cliente in inicio experimente painel basico; do
     "$PY" -m galo compilar "site/cliente/$cliente.galo" -o "$DESTINO/js/$cliente.galoc" >/dev/null
@@ -41,4 +38,23 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
 PYTHON
 touch "$DESTINO/.nojekyll"
 echo "  estatico/, _galo/galo.js, _galo/compilador.zip"
+
+# Impressão digital de tudo o que as páginas carregam. Ela vai no fim dos endereços
+# (estilo.css?v=...), então cada publicação que muda um arquivo muda o endereço dele e o
+# navegador não mistura a página nova com um estilo ou um programa antigo do cache.
+MARCA="$("$PY" - "$DESTINO" <<'PYTHON'
+import hashlib, os, sys
+resumo = hashlib.sha256()
+for pasta in ("estatico", "_galo", "js"):
+    raiz = os.path.join(sys.argv[1], pasta)
+    for nome in sorted(os.listdir(raiz)):
+        resumo.update(f"{pasta}/{nome}\0".encode())
+        with open(os.path.join(raiz, nome), "rb") as f:
+            resumo.update(f.read())
+print(resumo.hexdigest()[:12])
+PYTHON
+)"
+
+echo "Páginas (marca dos arquivos: $MARCA):"
+DESTINO="$DESTINO" BASE="$BASE" MARCA="$MARCA" GALO_SEM_COR=1 "$PY" -m galo executar site/gerar_estatico.galo
 echo "Pronto: $DESTINO (base: '${BASE:-/}')"

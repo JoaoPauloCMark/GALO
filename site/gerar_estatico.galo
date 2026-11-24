@@ -3,13 +3,15 @@ programa "Gerador do site estático"
 # As páginas saem das mesmas rotas do servidor (app.testar() faz os pedidos sem rede).
 #
 # Use pelo site/publicar.sh, que também copia os arquivos e compila os programas do navegador.
-# Variáveis de ambiente: DESTINO (pasta de saída) e BASE (prefixo dos endereços, ex.: /GALO).
+# Variáveis de ambiente: DESTINO (pasta de saída), BASE (prefixo dos endereços, ex.: /GALO) e
+# MARCA (impressão digital dos arquivos, que vai no fim dos endereços como ?v=...).
 
 importe criar_app de "app.galo"
 
 defina destino como variável_ambiente("DESTINO", "../_site")
 defina base como variável_ambiente("BASE", "")
-defina app como criar_app(base: base, estatico: verdadeiro)
+defina marca como variável_ambiente("MARCA", "")
+defina app como criar_app(base: base, estatico: verdadeiro, marca: marca)
 
 defina páginas como [
     ["/", "index.html", 200],
