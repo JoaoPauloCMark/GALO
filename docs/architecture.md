@@ -1,9 +1,18 @@
 # Arquitetura da implementação
 
-A GALO 0.2 é implementada em Python 3 (testada com 3.13; o código evita recursos posteriores ao
-3.10), **sem dependências externas**. A linguagem não é traduzida para Python: ela tem gramática,
-AST, análise semântica, conjunto de instruções e máquina virtual próprios. Não há uso de `eval`,
-`exec` ou substituição textual.
+A GALO tem duas implementações completas com o mesmo comportamento:
+
+* **o executável nativo `galo`** ([`rust/`](../rust/)), em Rust, que é o distribuído pelos
+  instaladores. Ele segue módulo a módulo o mesmo desenho descrito aqui. Os detalhes próprios
+  dele (pilha sem conferências, instruções combinadas, coletor de ciclos) estão em
+  [Implementação nativa](#implementação-nativa-rust) e em [rust/README.md](../rust/README.md);
+* **a implementação de referência**, em Python 3 (testada com 3.13; o código evita recursos
+  posteriores ao 3.10), **sem dependências externas**, descrita a seguir.
+
+Nas duas, a linguagem não é traduzida para outra: ela tem gramática, AST, análise semântica,
+conjunto de instruções e máquina virtual próprios. Não há uso de `eval`, `exec` ou substituição
+textual. As duas geram o mesmo bytecode, byte a byte, e os mesmos erros, e o `tests/test_nativo.py`
+confere isso.
 
 ```
  código-fonte (.galo)
@@ -180,8 +189,8 @@ especiais: `Y` (verificação de tipo), `R` (descrição de registro: nome, camp
 
 Textos são gravados como tamanho (varint LEB128) + UTF-8; inteiros do programa têm tamanho
 arbitrário (sinal + magnitude); decimais usam IEEE 754 de 64 bits. O formato **não** usa `pickle`
-nem nenhuma serialização do Python: é independente da linguagem de implementação e poderia ser lido
-por uma VM escrita em C ou Rust.
+nem nenhuma serialização do Python: é independente da linguagem de implementação. A VM nativa em
+Rust lê os mesmos arquivos.
 
 Ao carregar, a GALO confere assinatura, versão (G503) e CRC32 (G502) e então executa um
 **verificador** que garante, antes de rodar qualquer instrução, que: todo código de operação existe;
@@ -285,6 +294,32 @@ rotas são expressões regulares geradas dos padrões (`<id:inteiro>`). Arquivos
 `app.cliente` compila o programa do navegador sob demanda e o recompila quando o arquivo (ou um de
 seus módulos) muda. O banco de dados usa `sqlite3` em modo *autocommit*, com transações explícitas
 em `transação()`.
+
+## Implementação nativa (Rust)
+
+O executável `galo` reúne compilador, VM, biblioteca padrão, REPL e LSP. O compilador é uma
+tradução direta do de referência (mesmos tokens, mesma AST, mesmas mensagens) e gera o mesmo
+`.galoc`. A VM difere só por dentro:
+
+* **Valores** de 16 bytes (`enum` do Rust). Inteiros de 64 bits e decimais não usam memória
+  própria; inteiros maiores passam para precisão arbitrária, como no Python. Textos, listas,
+  mapas e registros usam contagem de referências. Um **coletor de ciclos** (exclusão por
+  tentativa, como o do CPython) libera estruturas que apontam para si mesmas.
+* **Uma pilha de valores** para todas as chamadas: cada quadro guarda onde começam as suas
+  variáveis, e chamada e retorno trocam de quadro sem sair do laço principal.
+* **Pilha sem conferências, com segurança.** Na primeira execução de cada código, uma análise
+  de fluxo calcula a profundidade máxima de operandos e recusa o bytecode que desempilhe mais do
+  que empilhou, cresça sem limite, saia do fim do código ou use índices inexistentes. Isso só
+  acontece com um `.galoc` adulterado, que vira um erro interno, não uma queda. Com a análise
+  feita, o laço principal empilha e desempilha sem testar limites: o espaço é reservado uma vez
+  por quadro.
+* **Caminhos rápidos:** aritmética e comparações entre inteiros e decimais sem chamadas;
+  comparação seguida de desvio (`se`, `enquanto`) numa só etapa; laço `para ... de ... até` que
+  grava a variável direto; campos de registro com cache por instrução, indexado pelo tipo do
+  registro; variáveis globais por posição.
+* **Ctrl+C e coleta** são conferidos num único indicador, nos desvios para trás e nas chamadas.
+* **Servidor web:** uma *thread* por conexão (HTTP/1.1 com *keep-alive*) entrega os pedidos à
+  *thread* da VM, que executa o código GALO de um pedido por vez.
 
 ## Biblioteca padrão
 

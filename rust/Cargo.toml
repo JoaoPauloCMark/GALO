@@ -1,0 +1,40 @@
+[package]
+name = "galo"
+version = "0.2.0"
+edition = "2021"
+description = "GALO: linguagem de programação em português (compilador e máquina virtual nativos)"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "galo"
+path = "src/main.rs"
+
+[dependencies]
+num-bigint = "0.5"
+num-traits = "0.2"
+num-integer = "0.1"
+unicode-normalization = "0.1"
+foldhash = "0.2.0"
+fancy-regex = "0.20.2"
+getrandom = "0.4.3"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+sha2 = "0.11.2"
+hmac = "0.13.0"
+pbkdf2 = "0.13.0"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+ctrlc = "3.5.3"
+unicode-general-category = "1.1.0"
+unicode_names2 = "4.0.0"
+rustyline = { version = "19.0.0", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+debug = false
+
+[profile.dev]
+opt-level = 1

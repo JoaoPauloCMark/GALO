@@ -6,13 +6,13 @@ import subprocess
 import sys
 import unittest
 
-from auxiliar import RAIZ
+from auxiliar import RAIZ, comando_galo
 
 
 class ClienteLSP:
     def __init__(self):
         env = dict(os.environ, PYTHONPATH=RAIZ)
-        self.proc = subprocess.Popen([sys.executable, "-m", "galo", "lsp"], stdin=subprocess.PIPE,
+        self.proc = subprocess.Popen([*comando_galo(), "lsp"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self.next_id = 1
 

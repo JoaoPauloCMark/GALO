@@ -2,8 +2,13 @@
 
 **GALO** é uma linguagem de programação de propósito geral, Turing-completa, com sintaxe em
 português brasileiro. Ela tem gramática formal, compilador para um bytecode próprio (`.galoc`),
-duas máquinas virtuais com a mesma semântica — uma em Python (servidor/terminal) e uma em
-JavaScript (navegador) —, REPL, servidor de linguagem (LSP) e extensão para o VS Code.
+máquina virtual, REPL, servidor de linguagem (LSP) e extensão para o VS Code.
+
+O comando `galo` é um **único executável nativo** (escrito em Rust, em [`rust/`](rust/)): compilador,
+máquina virtual, biblioteca padrão, REPL e LSP, sem nada a instalar além dele. No navegador, os
+programas rodam numa máquina virtual em JavaScript com a mesma semântica. O pacote Python em
+[`galo/`](galo/) é a **implementação de referência**: a nativa produz o mesmo bytecode, os mesmos
+erros e a mesma saída, e os testes conferem isso bit a bit.
 
 Com a biblioteca padrão dá para construir **sistemas full stack inteiros em GALO**: servidor web com
 rotas e JSON, banco de dados SQL, páginas HTML geradas no servidor e interfaces interativas que rodam
@@ -85,8 +90,13 @@ O instalador coloca o comando `galo` no PATH, faz o sistema reconhecer os arquiv
 instala a extensão no VS Code, Cursor ou VSCodium (para um editor instalado depois: `galo extensao`).
 Detalhes em [instalador/README.md](instalador/README.md).
 
-**A partir do código-fonte**, a GALO precisa apenas do **Python 3.10 ou mais recente** (testada com
-3.13) e não tem dependências.
+**A partir do código-fonte**, há dois caminhos:
+
+* **o executável nativo** (o mesmo dos instaladores): com o [Rust](https://rustup.rs) instalado,
+  `cd rust && cargo build --release` gera `rust/target/release/galo`. Detalhes em
+  [rust/README.md](rust/README.md).
+* **a implementação de referência em Python**, que precisa apenas do **Python 3.10 ou mais recente**
+  (testada com 3.13) e não tem dependências. As instruções abaixo instalam essa versão.
 
 **Baixe** o [ZIP do projeto](https://github.com/JoaoPauloCMark/GALO/archive/refs/heads/main.zip) e
 descompacte (a pasta se chama `GALO-main`), ou clone com Git:
@@ -244,7 +254,8 @@ Também em [examples/](examples/): `ola_mundo`, `calculadora` (interativa), `fib
 ## Estrutura
 
 ```text
-galo/
+rust/         o executável galo nativo (compilador, VM, biblioteca padrão, REPL, LSP) — veja rust/README.md
+galo/         a implementação de referência em Python:
   compiler/   lexer.py  parser.py  ast.py  semantic.py  typesys.py  codegen.py  bytecode.py
   runtime/    vm.py  values.py  builtins.py
   stdlib/     texto, matemática, coleções, conversão, JSON, arquivos, tempo, sistema, segurança,
@@ -263,8 +274,14 @@ docs/       documentação
 ## Testes
 
 ```bash
-python3 -m unittest discover -s tests
+python3 -m unittest discover -s tests                   # implementação de referência (Python)
+GALO_IMPL=rust python3 -m unittest discover -s tests    # a mesma suíte usando o galo nativo
+python3 -m unittest discover -s tests -p test_nativo.py # equivalência nativa × referência, bit a bit
 ```
+
+O `test_nativo` compila com as duas implementações todos os programas do repositório e milhares de
+programas aleatórios (válidos e inválidos) e exige bytecode, erros e saídas idênticos; também confere
+que bytecode adulterado nunca derruba o executável.
 
 A suíte cobre tokenização, parsing e precedência, escopos, aritmética, condicionais, laços, funções
 e recursão, closures, listas e mapas, registros, módulos, valores padrão e argumentos nomeados,
@@ -297,10 +314,26 @@ de 60 dígitos: dão os mesmos bits no Python, no Chrome, no Edge, no Firefox e 
 
 * Não há tipos genéricos (`lista de Tarefa`), herança entre registros nem `async/await` (o navegador
   usa funções de retorno em `buscar`).
-* O servidor web executa um pedido GALO por vez por processo (≈1.200–1.400 pedidos/s medidos em rotas
-  simples); não há HTTPS, WebSockets nem *upload* multipart embutidos; o banco é SQLite.
+* O servidor web atende as conexões em várias threads, mas executa o código GALO de um pedido por vez
+  por processo (mais de 6.000 pedidos/s medidos numa rota JSON simples com o executável nativo); não
+  há HTTPS, WebSockets nem *upload* multipart embutidos; o banco é SQLite.
 * O parser reporta o primeiro erro de sintaxe de cada arquivo (os erros semânticos são todos listados).
-* A VM em Python faz ~3 milhões de instruções/s; a do navegador foi ~5× mais rápida no mesmo teste.
+* Desempenho: o executável nativo fica no nível do CPython 3.13, mais rápido em laços numéricos e
+  um pouco mais lento em chamadas de função e em textos/mapas (veja a tabela abaixo). Não há
+  compilação para código de máquina (JIT); a implementação de referência em Python é 30 a 60 vezes
+  mais lenta que a nativa.
+
+Tempos em segundos, mesma máquina, mesmos programas (`fib(27)` recursivo; laço de 3 milhões de
+iterações com `%`; crivo de Eratóstenes até 1 milhão; contagem de 300 mil palavras num mapa; 40 mil
+passos de 5 corpos com registros e decimais):
+
+| Programa | GALO nativa | GALO (referência em Python) | Python 3.13 |
+|----------|------------:|----------------------------:|------------:|
+| fib | 0,070 | 5,0 | 0,038 |
+| laço | 0,19 | 12,2 | 0,54 |
+| crivo | 0,49 | 17,0 | 0,46 |
+| palavras | 0,17 | 3,3 | 0,12 |
+| corpos | 0,63 | 33,2 | 0,59 |
 
 ## Licença
 

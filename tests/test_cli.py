@@ -139,11 +139,11 @@ class TestExtensaoEAbrir(unittest.TestCase):
     def galo(self, *args, path, entrada=None):
         import subprocess
         import sys
-        from auxiliar import RAIZ
+        from auxiliar import RAIZ, comando_galo
 
         env = {"PATH": path, "PYTHONPATH": RAIZ, "GALO_SEM_COR": "1", "PYTHONIOENCODING": "utf-8",
                "HOME": os.environ.get("HOME", "/tmp")}
-        return subprocess.run([sys.executable, "-m", "galo", *args], env=env, input=entrada,
+        return subprocess.run([*comando_galo(), *args], env=env, input=entrada,
                               capture_output=True, text=True, encoding="utf-8", timeout=120)
 
     def test_extensao_com_editor(self):

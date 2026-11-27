@@ -11,7 +11,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from auxiliar import EXEMPLOS, RAIZ, erro_de_execucao, executar, galo_cli
+from auxiliar import EXEMPLOS, RAIZ, comando_galo, erro_de_execucao, executar, galo_cli
 
 
 def porta_livre() -> int:
@@ -29,7 +29,7 @@ class ServidorGalo:
         ambiente = dict(os.environ, PORTA=str(self.porta), GALO_SEM_COR="1", **(env or {}))
         if comando is None:
             ambiente["PYTHONPATH"] = RAIZ
-            comando = [sys.executable, "-m", "galo"]
+            comando = comando_galo()
         else:
             ambiente.pop("PYTHONPATH", None)
         self.proc = subprocess.Popen([*comando, "executar", programa], env=ambiente,
@@ -267,7 +267,7 @@ class TestServidor(unittest.TestCase):
             with open(programa, "w", encoding="utf-8") as f:
                 f.write(ROTAS + 'mostre app.testar("GET", "/quebra").corpo')
             env = dict(os.environ, PYTHONPATH=RAIZ, GALO_PRODUCAO="1")
-            r = subprocess.run([sys.executable, "-m", "galo", "executar", programa], env=env, capture_output=True,
+            r = subprocess.run([*comando_galo(), "executar", programa], env=env, capture_output=True,
                                text=True, encoding="utf-8")
             self.assertEqual(r.stdout.strip(), '{"erro": "Erro interno no servidor."}')
 
