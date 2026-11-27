@@ -5,7 +5,7 @@
 #   sh instalar.sh --desinstalar    remove
 #   PREFIXO=/outro/lugar sh instalar.sh
 #
-# A pasta vem com um Python próprio: não é preciso ter Python instalado.
+# A GALO é um único executável (galo): não é preciso instalar mais nada.
 set -eu
 
 ORIGEM="$(cd "$(dirname "$0")" && pwd)"
@@ -38,15 +38,10 @@ echo "Instalando a GALO em $DESTINO..."
 rm -rf "$DESTINO"
 mkdir -p "$DESTINO" "$BIN" "$DADOS/mime/packages" "$DADOS/applications" \
          "$DADOS/icons/hicolor/scalable/apps" "$DADOS/icons/hicolor/scalable/mimetypes"
-cp -R "$ORIGEM/runtime" "$DESTINO/runtime"
 cp "$ORIGEM/galo.vsix" "$ORIGEM/LICENSE" "$DESTINO/"
-
-# o comando galo usa o Python embutido, isolado de outros Pythons da máquina
-cat > "$BIN/galo" <<FIM
-#!/bin/sh
-exec "$DESTINO/runtime/bin/python3" -I -X utf8 -m galo "\$@"
-FIM
-chmod 755 "$BIN/galo"
+cp "$ORIGEM/galo" "$BIN/galo.novo"
+chmod 755 "$BIN/galo.novo"
+mv -f "$BIN/galo.novo" "$BIN/galo"
 
 # arquivos .galo: tipo, ícone e "Abrir com GALO"
 cp "$ORIGEM/linux/galo.xml" "$DADOS/mime/packages/galo.xml"
@@ -56,7 +51,6 @@ cp "$ORIGEM/icones/galo.svg" "$DADOS/icons/hicolor/scalable/mimetypes/applicatio
 sed "s|@GALO@|$BIN/galo|" "$ORIGEM/linux/galo.desktop" > "$DADOS/applications/galo.desktop"
 atualizar_caches
 
-"$DESTINO/runtime/bin/python3" -I -m compileall -q "$DESTINO/runtime/lib/python3.13/site-packages/galo" >/dev/null 2>&1 || true
 echo
 "$BIN/galo" --versao
 if [ "${GALO_SEM_EXTENSAO:-}" = "" ]; then

@@ -5,12 +5,15 @@ Uso, na raiz do repositório:
     python3 instalador/construir.py linux-x64 windows-x64     # no Linux (o .exe usa o makensis)
     python3 instalador/construir.py macos-arm64 macos-x64     # no macOS (usa o pkgbuild)
 
-Os pacotes vão para dist/instaladores/. Cada um leva:
-  * um Python 3.13 portátil (python-build-standalone), sem o que a GALO não usa;
-  * só o pacote `galo` (nada do site, dos testes nem da documentação);
-  * a extensão para VS Code, Cursor e VSCodium (galo.vsix) e os ícones dos arquivos .galo.
+Cada instalador leva só o executável nativo `galo` (compilador, máquina virtual, REPL e
+servidor de linguagem num único programa, feito em Rust a partir de rust/), a extensão para
+VS Code, Cursor e VSCodium (galo.vsix), os ícones dos arquivos .galo e a licença. Não há
+Python dentro: nada a instalar além do próprio `galo`.
 
-Resultado:
+O executável é compilado aqui mesmo com o cargo (`--target` de cada alvo). Para usar um já
+compilado, passe --binario ALVO=CAMINHO (por exemplo, --binario linux-x64=rust/target/release/galo).
+
+Resultado, em dist/instaladores/:
   GALO-Instalador-Windows.exe               instalador gráfico, por usuário (sem administrador)
   GALO-Instalador-macOS-AppleSilicon.pkg     Macs com chip M1, M2, M3...
   GALO-Instalador-macOS-Intel.pkg            Macs com processador Intel
@@ -22,47 +25,29 @@ from __future__ import annotations
 
 import argparse
 import glob
-import hashlib
 import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
-import urllib.request
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
-
-PYTHON = "3.13.18"
-PYTHON_CURTO = "3.13"
-PBS_DATA = "20261124"   # versão do python-build-standalone (github.com/astral-sh/python-build-standalone)
-PBS_URL = f"https://github.com/astral-sh/python-build-standalone/releases/download/{PBS_DATA}"
+RUST = os.path.join(RAIZ, "rust")
 
 ALVOS = {
-    "linux-x64": {"triplo": "x86_64-unknown-linux-gnu", "sistema": "linux"},
-    "windows-x64": {"triplo": "x86_64-pc-windows-msvc", "sistema": "windows"},
-    "macos-arm64": {"triplo": "aarch64-apple-darwin", "sistema": "macos", "nome": "AppleSilicon", "arquiteturas": "arm64"},
-    "macos-x64": {"triplo": "x86_64-apple-darwin", "sistema": "macos", "nome": "Intel", "arquiteturas": "x86_64,arm64"},
+    # musl: um executável estático, que roda em qualquer distribuição Linux (mesmo as antigas)
+    "linux-x64": {"triplo": os.environ.get("GALO_TRIPLO_LINUX", "x86_64-unknown-linux-musl"), "sistema": "linux",
+                  "exe": "galo"},
+    "windows-x64": {"triplo": os.environ.get("GALO_TRIPLO_WINDOWS", "x86_64-pc-windows-gnu"), "sistema": "windows",
+                    "exe": "galo.exe"},
+    "macos-arm64": {"triplo": "aarch64-apple-darwin", "sistema": "macos", "exe": "galo", "nome": "AppleSilicon",
+                    "arquiteturas": "arm64"},
+    "macos-x64": {"triplo": "x86_64-apple-darwin", "sistema": "macos", "exe": "galo", "nome": "Intel",
+                  "arquiteturas": "x86_64,arm64"},
 }
-
-# Partes do Python que a GALO não usa (interface Tk, IDLE, testes do próprio Python, pip...).
-PODAR_UNIX = [
-    "bin/idle3*", "bin/pydoc3*", "bin/pip*", "bin/2to3*", "bin/python*-config", "include", "share", "lib/pkgconfig",
-    "lib/libtcl*", "lib/libtk*", "lib/tcl*", "lib/tk*", "lib/itcl*", "lib/thread*", "lib/tdbc*",
-    f"lib/python{PYTHON_CURTO}/test", f"lib/python{PYTHON_CURTO}/idlelib", f"lib/python{PYTHON_CURTO}/tkinter",
-    f"lib/python{PYTHON_CURTO}/turtledemo", f"lib/python{PYTHON_CURTO}/turtle.py", f"lib/python{PYTHON_CURTO}/ensurepip",
-    f"lib/python{PYTHON_CURTO}/config-{PYTHON_CURTO}*", f"lib/python{PYTHON_CURTO}/site-packages/pip*",
-    f"lib/python{PYTHON_CURTO}/lib-dynload/_tkinter*", f"lib/python{PYTHON_CURTO}/lib-dynload/_test*",
-    f"lib/python{PYTHON_CURTO}/lib-dynload/xxlimited*", f"lib/python{PYTHON_CURTO}/lib-dynload/_xxtestfuzz*",
-]
-PODAR_WINDOWS = [
-    "Lib/test", "Lib/idlelib", "Lib/tkinter", "Lib/turtledemo", "Lib/turtle.py", "Lib/ensurepip",
-    "Lib/site-packages/pip*", "tcl", "DLLs/_tkinter*", "DLLs/tcl*", "DLLs/tk*", "DLLs/_test*",
-    "DLLs/xxlimited*", "DLLs/_xxtestfuzz*", "include", "libs", "Scripts", "Tools",
-]
 
 
 def versao_galo() -> str:
@@ -70,53 +55,16 @@ def versao_galo() -> str:
         return re.search(r'__version__ = "([^"]+)"', f.read()).group(1)
 
 
-def baixar(url: str, destino: str) -> None:
-    with urllib.request.urlopen(url, timeout=300) as r, open(destino + ".parcial", "wb") as f:
-        shutil.copyfileobj(r, f)
-    os.replace(destino + ".parcial", destino)
-
-
-def sha256(caminho: str) -> str:
-    h = hashlib.sha256()
-    with open(caminho, "rb") as f:
-        for bloco in iter(lambda: f.read(1 << 20), b""):
-            h.update(bloco)
-    return h.hexdigest()
-
-
-def runtime_python(triplo: str, cache: str) -> str:
-    """Baixa (uma vez) o Python portátil do alvo e confere o SHA-256 publicado."""
-    nome = f"cpython-{PYTHON}+{PBS_DATA}-{triplo}-install_only_stripped.tar.gz"
-    os.makedirs(cache, exist_ok=True)
-    somas = os.path.join(cache, f"SHA256SUMS-{PBS_DATA}")
-    if not os.path.exists(somas):
-        baixar(f"{PBS_URL}/SHA256SUMS", somas)
-    with open(somas, encoding="utf-8") as f:
-        esperado = next((linha.split()[0] for linha in f if linha.strip().endswith(nome)), None)
-    if esperado is None:
-        sys.exit(f"{nome} não está na lista de somas do python-build-standalone {PBS_DATA}")
-    arquivo = os.path.join(cache, nome)
-    if not os.path.exists(arquivo) or sha256(arquivo) != esperado:
-        print(f"  baixando {nome}...")
-        baixar(f"{PBS_URL}/{nome.replace('+', '%2B')}", arquivo)
-        if sha256(arquivo) != esperado:
-            sys.exit(f"SHA-256 de {nome} não confere")
-    return arquivo
-
-
-def podar(pasta: str, padroes: list[str]) -> None:
-    for padrao in padroes:
-        for caminho in glob.glob(os.path.join(pasta, padrao)):
-            if os.path.isdir(caminho) and not os.path.islink(caminho):
-                shutil.rmtree(caminho)
-            else:
-                os.remove(caminho)
-
-
-def copiar_pacote_galo(destino: str) -> None:
-    """Só o pacote galo (código Python e a VM do navegador), sem caches."""
-    shutil.copytree(os.path.join(RAIZ, "galo"), destino,
-                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+def compilar_galo(alvo: str) -> str:
+    """Compila o executável nativo para o alvo (cargo build --release --target ...)."""
+    info = ALVOS[alvo]
+    cargo = os.environ.get("CARGO") or shutil.which("cargo")
+    if not cargo:
+        sys.exit("cargo (Rust) não encontrado: instale o Rust (https://rustup.rs) ou indique o caminho em CARGO")
+    print(f"  compilando o galo nativo ({info['triplo']})...")
+    subprocess.run([cargo, "build", "--release", "--locked", "--target", info["triplo"],
+                    "--manifest-path", os.path.join(RUST, "Cargo.toml")], check=True)
+    return os.path.join(RUST, "target", info["triplo"], "release", info["exe"])
 
 
 def gerar_vsix(destino: str) -> None:
@@ -128,24 +76,16 @@ def gerar_vsix(destino: str) -> None:
     shutil.copy(gerados[-1], destino)
 
 
-def montar(alvo: str, trabalho: str, cache: str) -> str:
-    """Pasta com runtime/ (Python + galo), galo.vsix, ícones e licença."""
+def montar(alvo: str, trabalho: str, binario: str | None) -> str:
+    """Pasta com o executável galo, galo.vsix e a licença."""
     info = ALVOS[alvo]
     base = os.path.join(trabalho, alvo)
     shutil.rmtree(base, ignore_errors=True)
     os.makedirs(base)
-    with tarfile.open(runtime_python(info["triplo"], cache)) as tar:
-        tar.extractall(base, filter="data")
-    os.rename(os.path.join(base, "python"), os.path.join(base, "runtime"))
-    runtime = os.path.join(base, "runtime")
-    if info["sistema"] == "windows":
-        podar(runtime, PODAR_WINDOWS)
-        site_packages = os.path.join(runtime, "Lib", "site-packages")
-    else:
-        podar(runtime, PODAR_UNIX)
-        site_packages = os.path.join(runtime, "lib", f"python{PYTHON_CURTO}", "site-packages")
-    os.makedirs(site_packages, exist_ok=True)
-    copiar_pacote_galo(os.path.join(site_packages, "galo"))
+    origem = binario or compilar_galo(alvo)
+    destino = os.path.join(base, info["exe"])
+    shutil.copy(origem, destino)
+    os.chmod(destino, 0o755)
     gerar_vsix(os.path.join(base, "galo.vsix"))
     shutil.copy(os.path.join(RAIZ, "LICENSE"), os.path.join(base, "LICENSE"))
     return base
@@ -178,18 +118,11 @@ def adicionar_ao_tar(tar: tarfile.TarFile, origem: str, nome: str) -> None:
 
 # ------------------------------------------------------------------ Linux
 
-WRAPPER_UNIX = """#!/bin/sh
-# Comando galo: usa o Python embutido da GALO, isolado de outros Pythons da máquina.
-exec {python} -I -X utf8 -m galo "$@"
-"""
-
-
 def pacote_tar_linux(base: str, saida: str) -> str:
     pasta = "galo-linux-x64"
     destino = os.path.join(saida, f"{pasta}.tar.gz")
     with tarfile.open(destino, "w:gz") as tar:
-        adicionar_ao_tar(tar, os.path.join(base, "runtime"), f"{pasta}/runtime")
-        for nome in ("galo.vsix", "LICENSE"):
+        for nome in ("galo", "galo.vsix", "LICENSE"):
             adicionar_ao_tar(tar, os.path.join(base, nome), f"{pasta}/{nome}")
         adicionar_ao_tar(tar, os.path.join(AQUI, "linux", "instalar.sh"), f"{pasta}/instalar.sh")
         for nome in ("galo.xml", "galo.desktop"):
@@ -201,9 +134,11 @@ def pacote_tar_linux(base: str, saida: str) -> str:
 def pacote_deb(base: str, saida: str, versao: str) -> str:
     raiz = os.path.join(os.path.dirname(base), "deb")
     shutil.rmtree(raiz, ignore_errors=True)
-    shutil.copytree(os.path.join(base, "runtime"), os.path.join(raiz, "opt/galo/runtime"), symlinks=True)
-    shutil.copy(os.path.join(base, "galo.vsix"), os.path.join(raiz, "opt/galo/galo.vsix"))
-    escrever(os.path.join(raiz, "usr/bin/galo"), WRAPPER_UNIX.format(python="/opt/galo/runtime/bin/python3"), True)
+    os.makedirs(os.path.join(raiz, "usr/bin"))
+    shutil.copy(os.path.join(base, "galo"), os.path.join(raiz, "usr/bin/galo"))
+    os.chmod(os.path.join(raiz, "usr/bin/galo"), 0o755)
+    os.makedirs(os.path.join(raiz, "usr/share/galo"))
+    shutil.copy(os.path.join(base, "galo.vsix"), os.path.join(raiz, "usr/share/galo/galo.vsix"))
     os.makedirs(os.path.join(raiz, "usr/share/mime/packages"))
     shutil.copy(os.path.join(AQUI, "linux/galo.xml"), os.path.join(raiz, "usr/share/mime/packages/galo.xml"))
     for pasta, nome in (("apps", "galo.svg"), ("mimetypes", "text-x-galo.svg"), ("mimetypes", "application-x-galo-bytecode.svg")):
@@ -221,19 +156,18 @@ Version: {versao}
 Section: devel
 Priority: optional
 Architecture: amd64
-Depends: libc6 (>= 2.17)
 Installed-Size: {tamanho_kb(raiz)}
 Maintainer: Projeto GALO <https://github.com/JoaoPauloCMark/GALO>
 Homepage: https://joaopaulocmark.github.io/GALO/
 Description: GALO, linguagem de programação em português
  Linguagem de programação completa com sintaxe em português brasileiro: o comando
  galo (executar, compilar, repl, verificar), o servidor de linguagem para editores
- e o reconhecimento dos arquivos .galo. Traz um Python próprio em /opt/galo.
+ e o reconhecimento dos arquivos .galo, num único executável nativo.
 """)
     escrever(os.path.join(raiz, "DEBIAN/postinst"), f"""#!/bin/sh
 set -e
 if [ "$1" = "configure" ]; then
-    /opt/galo/runtime/bin/python3 -I -m compileall -q /opt/galo/runtime/lib/python{PYTHON_CURTO}/site-packages/galo >/dev/null 2>&1 || true
+    rm -rf /opt/galo  # versões anteriores traziam um Python próprio aqui
     if command -v update-mime-database >/dev/null 2>&1; then update-mime-database /usr/share/mime || true; fi
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true; fi
     if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi
@@ -247,7 +181,6 @@ exit 0
     escrever(os.path.join(raiz, "DEBIAN/postrm"), """#!/bin/sh
 set -e
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
-    rm -rf /opt/galo
     if command -v update-mime-database >/dev/null 2>&1; then update-mime-database /usr/share/mime || true; fi
     if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi
 fi
@@ -265,8 +198,7 @@ def pacote_windows(base: str, saida: str, versao: str) -> str:
     makensis = os.environ.get("MAKENSIS") or shutil.which("makensis")
     if not makensis:
         sys.exit("makensis (NSIS) não encontrado: instale o pacote nsis ou indique o caminho em MAKENSIS")
-    for nome in ("galo.cmd", "caminho.ps1"):
-        shutil.copy(os.path.join(AQUI, "windows", nome), os.path.join(base, nome))
+    shutil.copy(os.path.join(AQUI, "windows", "caminho.ps1"), os.path.join(base, "caminho.ps1"))
     shutil.copy(os.path.join(AQUI, "icones", "galo.ico"), os.path.join(base, "galo.ico"))
     with open(os.path.join(RAIZ, "LICENSE"), encoding="utf-8") as f:
         licenca = f.read()
@@ -288,10 +220,12 @@ def pacote_macos(alvo: str, base: str, saida: str, versao: str) -> str:
     trabalho = os.path.dirname(base)
     raiz = os.path.join(trabalho, f"pkg-{alvo}")
     shutil.rmtree(raiz, ignore_errors=True)
-    shutil.copytree(os.path.join(base, "runtime"), os.path.join(raiz, "usr/local/galo/runtime"), symlinks=True)
+    os.makedirs(os.path.join(raiz, "usr/local/bin"))
+    os.makedirs(os.path.join(raiz, "usr/local/share/galo"))
+    shutil.copy(os.path.join(base, "galo"), os.path.join(raiz, "usr/local/bin/galo"))
+    os.chmod(os.path.join(raiz, "usr/local/bin/galo"), 0o755)
     for nome in ("galo.vsix", "LICENSE"):
-        shutil.copy(os.path.join(base, nome), os.path.join(raiz, "usr/local/galo", nome))
-    escrever(os.path.join(raiz, "usr/local/bin/galo"), WRAPPER_UNIX.format(python="/usr/local/galo/runtime/bin/python3"), True)
+        shutil.copy(os.path.join(base, nome), os.path.join(raiz, "usr/local/share/galo", nome))
     scripts = os.path.join(trabalho, f"scripts-{alvo}")
     shutil.rmtree(scripts, ignore_errors=True)
     os.makedirs(scripts)
@@ -333,14 +267,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Monta os instaladores da GALO.")
     parser.add_argument("alvos", nargs="+", choices=sorted(ALVOS))
     parser.add_argument("--saida", default=os.path.join(RAIZ, "dist", "instaladores"))
-    parser.add_argument("--cache", default=os.path.join(AQUI, ".cache"))
+    parser.add_argument("--binario", action="append", default=[], metavar="ALVO=CAMINHO",
+                        help="usa um executável galo já compilado para o alvo, em vez de compilar")
     args = parser.parse_args()
+    binarios = dict(b.split("=", 1) for b in args.binario)
     versao = versao_galo()
     os.makedirs(args.saida, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="galo-instalador-") as trabalho:
         for alvo in args.alvos:
             print(f"{alvo}:")
-            base = montar(alvo, trabalho, args.cache)
+            base = montar(alvo, trabalho, binarios.get(alvo))
             sistema = ALVOS[alvo]["sistema"]
             if sistema == "linux":
                 gerados = [pacote_tar_linux(base, args.saida), pacote_deb(base, args.saida, versao)]

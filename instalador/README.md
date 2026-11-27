@@ -8,16 +8,20 @@ cliques e pronto. Não é preciso ter Python nem baixar o repositório.
 | Sistema | Arquivo | Instala em |
 |---------|---------|------------|
 | Windows 10 e 11 | `GALO-Instalador-Windows.exe` | `%LOCALAPPDATA%\Programs\GALO` (só para o usuário, sem administrador) |
-| macOS (Apple Silicon) | `GALO-Instalador-macOS-AppleSilicon.pkg` | `/usr/local/galo` e `/usr/local/bin/galo` |
-| macOS (Intel) | `GALO-Instalador-macOS-Intel.pkg` | `/usr/local/galo` e `/usr/local/bin/galo` |
-| Ubuntu, Debian, Mint... | `galo-linux-amd64.deb` | `/opt/galo` e `/usr/bin/galo` |
+| macOS (Apple Silicon) | `GALO-Instalador-macOS-AppleSilicon.pkg` | `/usr/local/bin/galo` (e `/usr/local/share/galo`) |
+| macOS (Intel) | `GALO-Instalador-macOS-Intel.pkg` | `/usr/local/bin/galo` (e `/usr/local/share/galo`) |
+| Ubuntu, Debian, Mint... | `galo-linux-amd64.deb` | `/usr/bin/galo` (e `/usr/share/galo`) |
 | Qualquer Linux | `galo-linux-x64.tar.gz` → `sh instalar.sh` | `~/.local/share/galo` e `~/.local/bin/galo` (sem root) |
 
 ## O que cada instalador faz
 
-* Instala **um Python 3.13 próprio** (do [python-build-standalone](https://github.com/astral-sh/python-build-standalone)),
-  sem tocar em outros Pythons da máquina, e **só o pacote `galo`** — nada do site, dos testes
-  ou da documentação. O comando `galo` usa esse Python em modo isolado (`-I`).
+* Instala **um único executável nativo**, `galo` (`galo.exe` no Windows), com o compilador, a
+  máquina virtual, a biblioteca padrão, o REPL e o servidor de linguagem. Ele é feito em Rust a
+  partir de [`rust/`](../rust/) e não depende de Python nem de nenhuma outra instalação. No Linux,
+  o executável é estático (musl) e roda em qualquer distribuição. Junto vão só a extensão para
+  editores (`galo.vsix`), os ícones e a licença: o pacote do Linux tem cerca de 4 MB.
+* Ao atualizar uma versão antiga (que trazia um Python próprio), o instalador apaga o Python que
+  ela tinha deixado.
 * Coloca o comando **`galo`** no PATH: funciona em qualquer pasta, em qualquer projeto.
 * Faz o sistema **reconhecer os arquivos `.galo`** (e `.galoc`):
   * Windows: ícone da GALO; dois cliques executam o programa (`galo abrir`, que espera um Enter
@@ -28,14 +32,15 @@ cliques e pronto. Não é preciso ter Python nem baixar o repositório.
   instalados: cores, autocompletar, erros enquanto se digita. Se o editor for instalado depois,
   basta rodar `galo extensao`.
 * Aparece em **Aplicativos instalados** (Windows) para desinstalar. No Linux, `sudo apt remove galo`
-  ou `sh instalar.sh --desinstalar`; no macOS, `sudo rm -rf /usr/local/galo /usr/local/bin/galo`.
+  ou `sh instalar.sh --desinstalar`; no macOS, `sudo rm -rf /usr/local/bin/galo /usr/local/share/galo`.
 
 ## Como os instaladores são gerados
 
 O workflow [`.github/workflows/instaladores.yml`](../.github/workflows/instaladores.yml) roda a cada
 push no `main` que mexa na linguagem: constrói os instaladores, **instala e testa cada um** num
-Windows, num Mac Apple Silicon, num Mac Intel e num Ubuntu (executando [`teste.galo`](teste.galo)
-e conferindo PATH, associação de arquivos e desinstalação) e publica uma **Release**. A Release é
+Windows, num Mac Apple Silicon, num Mac Intel e num Ubuntu (executando [`teste.galo`](teste.galo),
+rodando o teste de equivalência `tests/test_nativo.py` com o executável instalado e conferindo PATH,
+associação de arquivos e desinstalação) e publica uma **Release**. A Release é
 criada quando a versão em `galo/__init__.py` ainda não tem uma; para publicar uma nova, aumente a
 versão. Para regerar os arquivos de uma Release existente, rode o workflow à mão marcando
 *substituir*.
@@ -45,16 +50,19 @@ Para gerar localmente:
 ```bash
 python3 instalador/construir.py linux-x64 windows-x64   # no Linux (precisa do makensis, pacote nsis)
 python3 instalador/construir.py macos-arm64 macos-x64   # no macOS
+python3 instalador/construir.py linux-x64 --binario linux-x64=rust/target/release/galo  # com um galo já compilado
 ```
 
-Os arquivos vão para `dist/instaladores/`. O Python portátil é baixado uma vez para
-`instalador/.cache/`, com o SHA-256 conferido.
+O executável de cada sistema é compilado com o `cargo` (`cargo build --release --target ...`):
+é preciso o [Rust](https://rustup.rs) com os alvos instalados (`rustup target add
+x86_64-unknown-linux-musl x86_64-pc-windows-gnu`, mais o `musl-tools` e o `mingw-w64` no Linux;
+no macOS, `aarch64-apple-darwin` e `x86_64-apple-darwin`). Os arquivos vão para `dist/instaladores/`.
 
 | Arquivo | Papel |
 |---------|-------|
-| `construir.py` | monta tudo: baixa o Python, tira o que a GALO não usa, copia o pacote `galo` e gera cada instalador |
+| `construir.py` | monta tudo: compila o `galo` nativo de cada sistema, empacota a extensão e gera cada instalador |
 | `windows/galo.nsi` | instalador do Windows (NSIS), em português |
-| `windows/galo.cmd`, `windows/caminho.ps1` | o comando `galo` e o ajuste do PATH do usuário |
+| `windows/caminho.ps1` | o ajuste do PATH do usuário |
 | `macos/` | script de pós-instalação e textos do instalador do macOS |
 | `linux/` | tipo de arquivo, atalho "Abrir com GALO" e o `instalar.sh` do `.tar.gz` |
 | `icones/` | ícone da GALO (SVG, PNG e ICO) |

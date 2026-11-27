@@ -6,6 +6,8 @@
   conferido); o setuptools vem do PyPI pelo próprio pip, como numa instalação normal.
   Sem acesso ao PyPI (ou com GALO_SEM_REDE=1), esses testes são pulados.
 * instalar.sh: instalação em um PREFIXO temporário, o arquivo único galo.pyz e a desinstalação.
+* instaladores nativos (instalador/construir.py): o .tar.gz e o .deb do Linux com o executável
+  `galo` feito em Rust, instalados e usados sem nenhum Python.
 
 Tudo roda sobre uma cópia do código: a construção do pacote cria build/ e *.egg-info, e o
 --pyz cria dist/, que não devem aparecer no repositório.
@@ -22,7 +24,7 @@ import unittest
 import urllib.request
 import zipfile
 
-from auxiliar import ESPERADO, EXEMPLOS, RAIZ
+from auxiliar import ESPERADO, EXEMPLOS, GALO_RUST, RAIZ
 from test_web import ServidorGalo
 
 ARQUIVOS_DO_PACOTE = ("galo", "pyproject.toml", "README.md", "LICENSE", "instalar.sh")
@@ -256,19 +258,25 @@ class TestInstalador(unittest.TestCase):
 class TestInstaladoresNativos(unittest.TestCase):
     """instalador/construir.py: pacotes do Linux (e o .exe do Windows, se houver o makensis).
 
-    Baixa o Python portátil uma vez (para instalador/.cache); GALO_SEM_REDE=1 pula.
+    Os pacotes levam o executável nativo (rust/). Usa o já compilado (rust/target/release/galo
+    ou GALO_RUST); sem ele, compila com o cargo; sem nenhum dos dois, os testes são pulados.
     """
 
     @classmethod
     def setUpClass(cls):
-        if os.environ.get("GALO_SEM_REDE"):
-            raise unittest.SkipTest("GALO_SEM_REDE definido")
+        cargo = os.environ.get("CARGO") or shutil.which("cargo")
+        if not os.path.isfile(GALO_RUST) and not cargo:
+            raise unittest.SkipTest("nem o galo nativo compilado nem o cargo estão disponíveis")
         cls._tmp = tempfile.TemporaryDirectory(prefix="galo-nativos-")
         cls.saida = os.path.join(cls._tmp.name, "dist")
         alvos = ["linux-x64"]
-        if shutil.which("makensis") or os.environ.get("MAKENSIS"):
+        extra = []
+        if os.path.isfile(GALO_RUST):
+            extra += ["--binario", f"linux-x64={GALO_RUST}"]
+        if (shutil.which("makensis") or os.environ.get("MAKENSIS")) and cargo:
             alvos.append("windows-x64")
-        r = rodar(sys.executable, os.path.join(RAIZ, "instalador", "construir.py"), *alvos, "--saida", cls.saida)
+        r = rodar(sys.executable, os.path.join(RAIZ, "instalador", "construir.py"), *alvos, *extra,
+                  "--saida", cls.saida)
         if r.returncode != 0:
             cls._tmp.cleanup()
             raise AssertionError(r.stdout + r.stderr)
@@ -281,21 +289,22 @@ class TestInstaladoresNativos(unittest.TestCase):
         pasta = self._tmp.name
         r = rodar("tar", "-xzf", os.path.join(self.saida, "galo-linux-x64.tar.gz"), cwd=pasta)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(os.listdir(os.path.join(pasta, "galo-linux-x64"))),
+                         ["LICENSE", "galo", "galo.vsix", "icones", "instalar.sh", "linux"])
         casa = os.path.join(pasta, "casa")
         os.makedirs(casa)
         env = {"HOME": casa, "PATH": "/usr/bin:/bin", "GALO_SEM_EXTENSAO": "1"}
         r = subprocess.run(["sh", os.path.join(pasta, "galo-linux-x64", "instalar.sh")], env=env,
                            capture_output=True, text=True, timeout=300)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("GALO 0.2.0 (bytecode v2, Python 3.13", r.stdout)
+        self.assertIn("GALO 0.2.0 (bytecode v2, nativo)", r.stdout)
         galo = os.path.join(casa, ".local", "bin", "galo")
-        # fora do repositório, sem PYTHONPATH: a GALO instalada não depende de nada daqui
-        r = rodar(galo, "executar", os.path.join(RAIZ, "instalador", "teste.galo"), cwd=casa)
+        self.assertEqual(sorted(os.listdir(os.path.join(casa, ".local", "share", "galo"))), ["LICENSE", "galo.vsix"])
+        # fora do repositório e sem Python no caminho: o executável não depende de nada daqui
+        r = subprocess.run([galo, "executar", os.path.join(RAIZ, "instalador", "teste.galo")], cwd=casa,
+                           env={"HOME": casa, "PATH": "/nao/existe"}, capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("GALO funcionando", r.stdout)
-        r = rodar(os.path.join(casa, ".local", "share", "galo", "runtime", "bin", "python3"), "-I", "-c",
-                  "import galo; print(galo.__file__)", cwd=RAIZ, env={"PYTHONPATH": RAIZ})
-        self.assertTrue(r.stdout.startswith(os.path.join(casa, ".local", "share", "galo")), r.stdout)
         with open(os.path.join(casa, ".local", "share", "mime", "packages", "galo.xml"), encoding="utf-8") as f:
             self.assertIn('glob pattern="*.galo"', f.read())
         with open(os.path.join(casa, ".local", "share", "applications", "galo.desktop"), encoding="utf-8") as f:
@@ -309,31 +318,31 @@ class TestInstaladoresNativos(unittest.TestCase):
     @unittest.skipUnless(shutil.which("dpkg-deb"), "dpkg-deb não está disponível")
     def test_deb(self):
         deb = os.path.join(self.saida, "galo-linux-amd64.deb")
-        info = rodar("dpkg-deb", "--field", deb, "Package", "Version", "Architecture").stdout
+        info = rodar("dpkg-deb", "--field", deb, "Package", "Version", "Architecture", "Depends").stdout
         self.assertIn("Package: galo", info)
         self.assertIn("Version: 0.2.0", info)
+        self.assertNotIn("Depends", info)   # um único executável: nenhuma dependência
         conteudo = rodar("dpkg-deb", "--contents", deb).stdout
-        for caminho in ("./usr/bin/galo", "./opt/galo/galo.vsix", "./usr/share/mime/packages/galo.xml",
-                        "./usr/share/applications/galo.desktop", "/site-packages/galo/__main__.py",
-                        "/site-packages/galo/web/galo.js"):
+        for caminho in ("./usr/bin/galo", "./usr/share/galo/galo.vsix", "./usr/share/mime/packages/galo.xml",
+                        "./usr/share/applications/galo.desktop", "./usr/share/doc/galo/copyright"):
             self.assertIn(caminho, conteudo)
-        for ausente in ("/tkinter/", "/idlelib/", "/site-packages/pip", "site/", "/tests/"):
+        for ausente in ("./opt/", "python", "site-packages"):
             self.assertNotIn(ausente, conteudo)
         with tempfile.TemporaryDirectory() as raiz:
             self.assertEqual(rodar("dpkg-deb", "-R", deb, raiz).returncode, 0)
             for script in ("postinst", "postrm"):
                 self.assertEqual(rodar("sh", "-n", os.path.join(raiz, "DEBIAN", script)).returncode, 0)
-            r = rodar(os.path.join(raiz, "opt", "galo", "runtime", "bin", "python3"), "-I", "-m", "galo", "executar",
-                      os.path.join(RAIZ, "instalador", "teste.galo"))
+            r = rodar(os.path.join(raiz, "usr", "bin", "galo"), "executar", os.path.join(RAIZ, "instalador", "teste.galo"))
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("GALO funcionando", r.stdout)
 
     def test_exe_do_windows(self):
         exe = os.path.join(self.saida, "GALO-Instalador-Windows.exe")
         if not os.path.exists(exe):
-            self.skipTest("makensis (NSIS) não está disponível")
+            self.skipTest("makensis (NSIS) ou o cargo não estão disponíveis")
         with open(exe, "rb") as f:
             self.assertEqual(f.read(2), b"MZ")   # executável do Windows
-        self.assertGreater(os.path.getsize(exe), 5 * 2**20)
+        self.assertGreater(os.path.getsize(exe), 1 * 2**20)
 
 
 if __name__ == "__main__":

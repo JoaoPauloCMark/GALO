@@ -56,7 +56,9 @@ VIAddVersionKey /LANG=1046 "LegalCopyright" "Projeto GALO — licença MIT"
 Section "GALO (obrigatório)" SecGalo
   SectionIn RO
   SetOutPath "$INSTDIR"
-  RMDir /r "$INSTDIR\runtime"          ; atualização: remove a versão anterior do Python embutido
+  ; atualização: versões anteriores traziam um Python próprio (runtime) e o galo.cmd
+  RMDir /r "$INSTDIR\runtime"
+  Delete "$INSTDIR\galo.cmd"
   File /r "${ORIGEM}\*.*"
   WriteUninstaller "$INSTDIR\desinstalar.exe"
   WriteRegStr HKCU "${CHAVE_APP}" "Pasta" "$INSTDIR"
@@ -75,11 +77,6 @@ Section "GALO (obrigatório)" SecGalo
   WriteRegDWORD HKCU "${CHAVE_DESINSTALAR}" "NoRepair" 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${CHAVE_DESINSTALAR}" "EstimatedSize" $0
-
-  ; pré-compila o pacote galo: os programas começam a rodar mais rápido
-  DetailPrint "Preparando a GALO..."
-  nsExec::ExecToLog '"$INSTDIR\runtime\python.exe" -I -m compileall -q "$INSTDIR\runtime\Lib\site-packages\galo"'
-  Pop $0
 SectionEnd
 
 Section "Comando galo em qualquer terminal (PATH)" SecPath
@@ -96,23 +93,23 @@ Section "Abrir arquivos .galo com a GALO" SecArquivos
   WriteRegStr HKCU "${CHAVE_CLASSES}\GALO.Programa\DefaultIcon" "" "$INSTDIR\galo.ico"
   WriteRegStr HKCU "${CHAVE_CLASSES}\GALO.Programa\shell" "" "executar"
   WriteRegStr HKCU "${CHAVE_CLASSES}\GALO.Programa\shell\executar" "" "Executar com GALO"
-  WriteRegStr HKCU "${CHAVE_CLASSES}\GALO.Programa\shell\executar\command" "" '"$INSTDIR\galo.cmd" abrir "%1"'
+  WriteRegStr HKCU "${CHAVE_CLASSES}\GALO.Programa\shell\executar\command" "" '"$INSTDIR\galo.exe" abrir "%1"'
   WriteRegStr HKCU "${CHAVE_CLASSES}\GALO.Programa\shell\editar" "" "Editar"
   WriteRegStr HKCU "${CHAVE_CLASSES}\GALO.Programa\shell\editar\command" "" '"$WINDIR\notepad.exe" "%1"'
   WriteRegStr HKCU "${CHAVE_CLASSES}\.galoc" "" "GALO.Compilado"
   WriteRegStr HKCU "${CHAVE_CLASSES}\GALO.Compilado" "" "Programa GALO compilado"
   WriteRegStr HKCU "${CHAVE_CLASSES}\GALO.Compilado\DefaultIcon" "" "$INSTDIR\galo.ico"
-  WriteRegStr HKCU "${CHAVE_CLASSES}\GALO.Compilado\shell\open\command" "" '"$INSTDIR\galo.cmd" abrir "%1"'
+  WriteRegStr HKCU "${CHAVE_CLASSES}\GALO.Compilado\shell\open\command" "" '"$INSTDIR\galo.exe" abrir "%1"'
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
 
 Section "Extensão para VS Code, Cursor e VSCodium" SecEditores
   DetailPrint "Procurando editores de código..."
-  nsExec::ExecToLog '"$INSTDIR\galo.cmd" extensao'
+  nsExec::ExecToLog '"$INSTDIR\galo.exe" extensao'
   Pop $0
 SectionEnd
 
-LangString DESC_GALO ${LANG_PORTUGUESEBR} "A linguagem GALO e tudo o que ela precisa para funcionar (inclui um Python próprio, separado de outros que você tenha)."
+LangString DESC_GALO ${LANG_PORTUGUESEBR} "A linguagem GALO: um único programa (galo.exe), sem nada mais a instalar."
 LangString DESC_PATH ${LANG_PORTUGUESEBR} "Permite digitar galo em qualquer pasta, no Prompt de Comando ou no PowerShell."
 LangString DESC_ARQUIVOS ${LANG_PORTUGUESEBR} "Ícone da GALO nos arquivos .galo; com dois cliques o programa roda (e clicando com o botão direito há a opção Editar)."
 LangString DESC_EDITORES ${LANG_PORTUGUESEBR} "Cores, autocompletar e erros enquanto você digita, nos editores que estiverem instalados."
@@ -143,6 +140,7 @@ Section "Uninstall"
 
   ; só os arquivos da GALO (nunca a pasta inteira, caso a pessoa tenha escolhido uma pasta com outras coisas)
   RMDir /r "$INSTDIR\runtime"
+  Delete "$INSTDIR\galo.exe"
   Delete "$INSTDIR\galo.cmd"
   Delete "$INSTDIR\galo.ico"
   Delete "$INSTDIR\galo.vsix"

@@ -1,5 +1,6 @@
-# Constrói os instaladores da GALO (Windows, macOS e Linux), instala e testa cada um num sistema
-# de verdade e publica uma Release com eles.
+# Constrói os instaladores da GALO (Windows, macOS e Linux) com o executável nativo (rust/),
+# instala e testa cada um num sistema de verdade — inclusive comparando, em cada sistema, a GALO
+# instalada com a implementação de referência (tests/test_nativo.py) — e publica uma Release.
 #
 # A Release é criada sozinha quando a versão em galo/__init__.py ainda não tem uma (v0.2.0,
 # v0.3.0...). Para trocar os arquivos de uma Release que já existe, rode este workflow à mão
@@ -11,6 +12,7 @@ on:
     branches: [main]
     paths:
       - "galo/**"
+      - "rust/**"
       - "instalador/**"
       - "vscode-extension/**"
       - "LICENSE"
@@ -37,8 +39,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: NSIS (gera o .exe do Windows)
-        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Ferramentas (NSIS, musl para o Linux estático, mingw para o Windows)
+        run: sudo apt-get update && sudo apt-get install -y nsis musl-tools mingw-w64
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
       - name: Construir
         run: python instalador/construir.py linux-x64 windows-x64
       - uses: actions/upload-artifact@v7
@@ -54,6 +60,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Construir
         run: python instalador/construir.py macos-arm64 macos-x64
       - uses: actions/upload-artifact@v7
@@ -92,10 +102,18 @@ jobs:
           if command -v update-mime-database >/dev/null; then grep -q 'text/x-galo' /usr/share/mime/globs2; fi
           test -f /usr/share/mime/packages/galo.xml
           test -f /usr/share/applications/galo.desktop
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: A GALO instalada faz o mesmo que a implementação de referência
+        working-directory: tests
+        env:
+          GALO_RUST: /usr/bin/galo
+        run: python -m unittest test_nativo -v
       - name: Desinstalar o .deb
         run: |
           sudo apt-get remove -y galo
-          test ! -e /opt/galo
+          test ! -e /usr/bin/galo
           ! command -v galo
       - name: Instalar o .tar.gz sem root
         run: |
@@ -123,7 +141,7 @@ jobs:
           Start-Process -Wait -FilePath instaladores\GALO-Instalador-Windows.exe -ArgumentList '/S'
           $pasta = Join-Path $env:LOCALAPPDATA 'Programs\GALO'
           Get-ChildItem $pasta | Select-Object Name
-          & "$pasta\galo.cmd" --versao
+          & "$pasta\galo.exe" --versao
           if ($LASTEXITCODE -ne 0) { throw "galo --versao falhou" }
       - name: Usar a GALO instalada (num terminal novo, pelo PATH)
         run: |
@@ -136,6 +154,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "fibonacci.galo falhou" }
           cmd /c "galo executar teste.galo"
           if ($LASTEXITCODE -ne 0) { throw "galo pelo Prompt de Comando falhou" }
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: A GALO instalada faz o mesmo que a implementação de referência
+        working-directory: tests
+        run: |
+          $env:GALO_RUST = Join-Path $env:LOCALAPPDATA 'Programs\GALO\galo.exe'
+          python -m unittest test_nativo -v
+          if ($LASTEXITCODE -ne 0) { throw "a GALO nativa difere da referência" }
       - name: PATH, arquivos .galo e "Aplicativos instalados"
         run: |
           $pasta = Join-Path $env:LOCALAPPDATA 'Programs\GALO'
@@ -150,7 +177,7 @@ jobs:
         run: |
           $pasta = Join-Path $env:LOCALAPPDATA 'Programs\GALO'
           Start-Process -Wait -FilePath "$pasta\desinstalar.exe" -ArgumentList '/S', "_?=$pasta"
-          if (Test-Path "$pasta\runtime") { throw "a pasta runtime ficou" }
+          if (Test-Path "$pasta\galo.exe") { throw "o galo.exe ficou" }
           if (Test-Path 'HKCU:\Software\Classes\.galo') { throw "a associação .galo ficou" }
           if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GALO') { throw "ficou em Aplicativos instalados" }
           $path = (Get-ItemProperty HKCU:\Environment).Path
@@ -185,6 +212,14 @@ jobs:
           cd "$RUNNER_TEMP"
           galo executar teste.galo
           galo fibonacci.galo
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: A GALO instalada faz o mesmo que a implementação de referência
+        working-directory: tests
+        env:
+          GALO_RUST: /usr/local/bin/galo
+        run: python -m unittest test_nativo -v
 
   publicar:
     needs: [testar-linux, testar-windows, testar-macos]
@@ -208,7 +243,8 @@ jobs:
           cat > notas.md <<FIM
           Instaladores da GALO $versao. Escolha o do seu sistema, dê dois cliques e pronto:
           o comando \`galo\` passa a funcionar em qualquer pasta, os arquivos \`.galo\` ganham ícone
-          e a extensão é instalada no VS Code, Cursor ou VSCodium. Não é preciso ter Python.
+          e a extensão é instalada no VS Code, Cursor ou VSCodium. A GALO é um único executável
+          nativo (compilador e máquina virtual em Rust): não é preciso ter Python nem nada mais.
 
           | Sistema | Arquivo |
           |---------|---------|
