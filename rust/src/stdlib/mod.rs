@@ -445,17 +445,22 @@ pub fn py_repr_str(s: &str) -> String {
 }
 
 /// Aproximação de `str.isprintable()` para um caractere.
+/// `str.isprintable()` do Python, por caractere: imprimível é tudo, menos as categorias
+/// "Outros" (Cc, Cf, Cs, Co, Cn) e os separadores (Zl, Zp, Zs), exceto o espaço ASCII.
 pub fn imprimivel(c: char) -> bool {
+    use unicode_general_category::{get_general_category, GeneralCategory as GC};
     if c == ' ' {
         return true;
     }
-    if c.is_control() {
-        return false;
-    }
-    !matches!(c,
-        '\u{00A0}' | '\u{00AD}' | '\u{1680}' | '\u{2000}'..='\u{200F}' | '\u{2028}'..='\u{202F}'
-        | '\u{205F}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{3000}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}'
-        | '\u{E000}'..='\u{F8FF}' | '\u{0600}'..='\u{0605}' | '\u{061C}' | '\u{06DD}' | '\u{070F}'
-        | '\u{180E}' | '\u{110BD}' | '\u{1D173}'..='\u{1D17A}' | '\u{E0001}' | '\u{E0020}'..='\u{E007F}'
-        | '\u{F0000}'..='\u{10FFFF}')
+    !matches!(
+        get_general_category(c),
+        GC::Control
+            | GC::Format
+            | GC::Surrogate
+            | GC::PrivateUse
+            | GC::Unassigned
+            | GC::LineSeparator
+            | GC::ParagraphSeparator
+            | GC::SpaceSeparator
+    )
 }

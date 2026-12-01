@@ -18,6 +18,8 @@ class TestTexto(unittest.TestCase):
         self.assertEqual(valor('começa_com("galo", "ga"), termina_com("galo", "lo"), contém("galo", "al")'),
                          "verdadeiro verdadeiro verdadeiro")
         self.assertEqual(valor('posição("galo", "l"), posição("galo", "x"), posição([5, 6], 6)'), "3 nulo 2")
+        self.assertEqual(valor('posição_final("a#b#c", "#"), posição_final("ação#ã", "ã"), posição_final("ab", "x"), '
+                               'posição_final("ab", ""), posição_final([1, 2, 1], 1), posição_final([], 1)'), "4 6 nulo 3 3 nulo")
         self.assertEqual(valor('fatia("galinha", 1, 4), fatia("galinha", -3), fatia([1, 2, 3], 2, 9)'), 'gali nha [2, 3]')
         self.assertEqual(valor('caracteres("oi"), código("A"), caractere(97), repetir("ab", 2), inverter("galo")'),
                          '["o", "i"] 65 a abab olag')

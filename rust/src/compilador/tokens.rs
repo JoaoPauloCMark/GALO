@@ -25,7 +25,7 @@ pub const TEXTO: &str = "TEXTO";
 pub const NL: &str = "NL";
 pub const EOF: &str = "EOF";
 
-pub const OPERATORS_2: &[&str] = &["//", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/="];
+pub const OPERATORS_2: &[&str] = &["//", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "??"];
 pub const OPERATORS_1: &str = "+-*/%^<>=()[]{},:.;";
 
 /// A palavra-chave (forma oficial) cuja forma canônica é `key`.

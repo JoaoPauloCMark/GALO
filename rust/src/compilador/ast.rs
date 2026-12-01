@@ -116,6 +116,8 @@ pub enum ExprK {
     Binario { op: String, left: Box<Expr>, right: Box<Expr> },
     Comparacao { ops: Vec<String>, operands: Vec<Expr>, op_positions: Vec<(i64, i64)> },
     Logico { op: String, left: Box<Expr>, right: Box<Expr> },
+    /// `a ?? b`: o valor de `a`, ou `b` (avaliado só nesse caso) quando `a` é nulo.
+    SeNulo { left: Box<Expr>, right: Box<Expr> },
     Unario { op: String, operand: Box<Expr> },
     Chamada { callee: Box<Expr>, args: Vec<Expr>, kwargs: Vec<ArgNomeado> },
     SeExpr { cond: Box<Expr>, then: Box<Expr>, otherwise: Box<Expr> },
@@ -325,7 +327,7 @@ fn opcional(nome: &str, item: Option<Item>) -> Campo_ {
 // recursivamente com o recuo correto diretamente.
 
 pub fn dump_programa(p: &Programa) -> String {
-    let body = dump_block(&p.body, 1);
+    let body = dump_block(&p.body, 2);
     let nome = match &p.name {
         None => "None".to_string(),
         Some(n) => repr_str(n),
@@ -420,6 +422,7 @@ pub fn dump_expr(e: &Expr, indent: usize) -> String {
             vec![Campo_::Simples("op".into(), repr_str(op)), filho("left", left, indent), filho("right", right, indent)],
             indent,
         ),
+        ExprK::SeNulo { left, right } => render("SeNulo", vec![filho("left", left, indent), filho("right", right, indent)], indent),
         ExprK::Unario { op, operand } => {
             render("Unario", vec![Campo_::Simples("op".into(), repr_str(op)), filho("operand", operand, indent)], indent)
         }

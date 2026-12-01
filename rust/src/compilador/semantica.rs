@@ -1641,6 +1641,18 @@ impl Analisador {
                 }
                 Some(T::t_bool())
             }
+            ExprK::SeNulo { left, right } => {
+                let a = self.visit_expr(left);
+                let b = self.visit_expr(right);
+                match (a, b) {
+                    (Some(a), Some(b)) => {
+                        let mut r: T::TipoSet = a.into_iter().filter(|t| t != "nulo").collect();
+                        r.extend(b);
+                        Some(r)
+                    }
+                    _ => None,
+                }
+            }
             ExprK::Logico { op, left, right } => {
                 for side in [left, right] {
                     let t = self.visit_expr(side);

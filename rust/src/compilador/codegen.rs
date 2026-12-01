@@ -689,6 +689,17 @@ impl CodeGen {
                 };
                 self.fb().emit(c, 0, p);
             }
+            ExprK::SeNulo { left, right } => {
+                self.expr(left);
+                self.fb().emit(op::DUP, 0, p);
+                let n = self.fb().const_nulo();
+                self.fb().emit(op::CONST, n, p);
+                self.fb().emit(op::EQ, 0, p);
+                let j = self.fb().emit(op::JUMP_IF_FALSE, 0, p);
+                self.fb().emit(op::POP, 0, p);
+                self.expr(right);
+                self.fb().patch(j, None);
+            }
             ExprK::Logico { op: o, left, right } => {
                 self.expr(left);
                 let j = self.fb().emit(if o == "e" { op::JUMP_IF_FALSE_KEEP } else { op::JUMP_IF_TRUE_KEEP }, 0, pos_de(left.line, left.col));

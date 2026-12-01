@@ -24,6 +24,8 @@ mostre saudar("Ana"), saudar("Bia", pontuação: "?"), saudar(pontuação: ".", 
 defina f como função(a, b = a * 10) retorne [a, b] fim
 mostre f(1), f(1, 2), f(b: 5, a: 4)
 mostre se 2 > 1 então "sim" senão "não", [se falso então 1 senão 2]
+defina vazio_ou como {"k": nulo}
+mostre vazio_ou["k"] ?? "padrão", obter(vazio_ou, "z") ?? 0 ?? 1, falso ?? verdadeiro, nulo ?? 2 * 3 > 5
 defina dados como '{"a": [1, 2.0, -3.5e2, true, null], "b": {"c": "ã\\n"}}'
 defina v como de_json(dados)
 mostre v, tipo(v.a[1]), tipo(v.a[2]), para_json(v), para_json([], 2), para_json({"x": [1, {"y": nulo}]}, 2)

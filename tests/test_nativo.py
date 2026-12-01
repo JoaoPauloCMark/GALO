@@ -108,6 +108,19 @@ class TestCompiladorNativoIgual(unittest.TestCase):
         self.assertGreater(len(fontes), 40)
         self.comparar(fontes, "programas do repositório")
 
+    def test_ast_igual(self):
+        """`galo ast` (a árvore sintática mostrada ao usuário) é a mesma nas duas implementações."""
+        caminhos = sorted(c for c in glob.glob(os.path.join(RAIZ, "**", "*.galo"), recursive=True)
+                          if os.sep + "rust" + os.sep not in c)
+        env = dict(os.environ, PYTHONPATH=RAIZ, GALO_SEM_COR="1")
+        diferentes = []
+        for c in caminhos:
+            ref = subprocess.run([sys.executable, "-m", "galo", "ast", c], capture_output=True, env=env, timeout=120)
+            nat = subprocess.run([GALO_RUST, "ast", c], capture_output=True, env=env, timeout=120)
+            if (ref.returncode, ref.stdout, ref.stderr) != (nat.returncode, nat.stdout, nat.stderr):
+                diferentes.append(os.path.relpath(c, RAIZ))
+        self.assertEqual(diferentes, [])
+
     def test_programas_mutilados(self):
         rnd = random.Random(2026)
         base = fontes_de_exemplo()

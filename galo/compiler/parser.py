@@ -686,17 +686,33 @@ class Parser:
         return self.parse_comparison()
 
     def parse_comparison(self):
-        first = self.parse_additive()
+        first = self.parse_coalesce()
         ops, operands, positions = [], [first], []
         while self.check(*COMPARISON_OPS):
             op = self.advance()
             self.skip_newlines_after_operator()
             ops.append(op.kind)
             positions.append((op.line, op.col))
-            operands.append(self.parse_additive())
+            operands.append(self.parse_coalesce())
         if not ops:
             return first
         return A.Comparacao(positions[0][0], positions[0][1], ops, operands, positions)
+
+    def parse_coalesce(self):
+        # a ?? b ?? c  ==  a ?? (b ?? c); mais forte que as comparações, mais fraco que + e -
+        first = self.parse_additive()
+        if not self.check("??"):
+            return first
+        operands, positions = [first], []
+        while self.check("??"):
+            op = self.advance()
+            self.skip_newlines_after_operator()
+            positions.append((op.line, op.col))
+            operands.append(self.parse_additive())
+        result = operands[-1]
+        for i in range(len(operands) - 2, -1, -1):
+            result = A.SeNulo(positions[i][0], positions[i][1], operands[i], result)
+        return result
 
     def parse_additive(self):
         left = self.parse_multiplicative()

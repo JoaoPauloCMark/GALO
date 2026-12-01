@@ -1,6 +1,8 @@
 mostre tamanho("ação🐓"), maiúsculas("ação"), minúsculas("ÀÉ"), aparar("  x \n"), dividir(" a  b "), dividir("a,b,,c", ",")
 mostre juntar([1, "a", nulo, 2.5], "-"), substituir("banana", "na", "NA"), contém([1, 2], 2), contém("galo", "al")
 mostre começa_com("galo", "ga"), termina_com("galo", "lo"), posição("a🐓b", "b"), posição([3, 4], 4), posição("x", "y")
+mostre posição_final("a🐓b🐓c", "🐓"), posição_final([3, 4, 3], 3), posição_final("x", "y"), posição_final("ab", "")
+mostre corresponde("abc", "^a"), corresponde("abc", "^a"), corresponde("xbc", "^a")
 mostre fatia("galinha", 2, 4), fatia("galinha", -3), fatia([1, 2, 3, 4], 2), fatia([1, 2], 5), caracteres("oi")
 mostre código("é"), caractere(128019), repetir("ab", 3), inverter("abc"), inverter([1, 2, 3])
 mostre formatar(2.675, 2), formatar(1.005, 2), formatar(-2.5, 0), formatar(10, 3), formatar(0.125, 2)

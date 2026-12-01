@@ -379,6 +379,10 @@ impl Globais {
         self.indice.borrow_mut().insert(chave.to_string(), i);
         i
     }
+    /// Posição da global, se ela já existir (sem criá-la).
+    pub fn indice_de(&self, chave: &str) -> Option<usize> {
+        self.indice.borrow().get(chave).copied()
+    }
     pub fn obter(&self, chave: &str) -> Option<Valor> {
         let i = *self.indice.borrow().get(chave)?;
         let v = self.ler(i);
@@ -475,6 +479,8 @@ pub struct Registro {
 }
 
 pub struct Modulo {
+    /// Identificador único (nunca reaproveitado), usado pelo cache da VM.
+    pub id: u64,
     pub name: String,
     pub globals: Rc<Globais>,
     /// chave canônica -> nome exportado (na ordem)
@@ -624,6 +630,16 @@ pub enum Valor {
 impl Valor {
     pub fn texto(s: impl Into<String>) -> Valor {
         Valor::Texto(Texto::novo(s.into()))
+    }
+    /// Texto de um caractere; os ASCII são compartilhados (percorrer textos não aloca).
+    pub fn caractere(c: char) -> Valor {
+        if c.is_ascii() {
+            thread_local! {
+                static ASCII: Vec<Rc<Texto>> = (0u8..128).map(|b| Texto::novo((b as char).to_string())).collect();
+            }
+            return ASCII.with(|a| Valor::Texto(a[c as usize].clone()));
+        }
+        Valor::Texto(Texto::novo(c.to_string()))
     }
     pub fn lista(itens: Vec<Valor>) -> Valor {
         let l = Rc::new(Lista { itens: RefCell::new(itens) });
@@ -810,6 +826,19 @@ pub fn describe_spec(nomes: &[String]) -> String {
 
 /// Verifica se `v` pertence aos tipos de `spec`. Inteiros viram decimais quando só decimal é
 /// aceito. Devolve o valor (possivelmente convertido) ou None.
+/// O valor já é de um dos tipos da especificação (sem conversão)? Não aloca nada.
+#[inline]
+pub fn aceita(spec: &Spec, v: &Valor) -> bool {
+    let b = bit_de(v);
+    if b != 0 {
+        return spec.mascara & b != 0;
+    }
+    match v {
+        Valor::Registro(r) => spec.outros.iter().any(|o| *o == r.tipo.name),
+        _ => !spec.outros.is_empty() && spec.outros.iter().any(|o| *o == *type_name(v)),
+    }
+}
+
 pub fn coerce(v: Valor, spec: &Spec) -> Option<Valor> {
     let b = bit_de(&v);
     if b != 0 {
@@ -817,9 +846,15 @@ pub fn coerce(v: Valor, spec: &Spec) -> Option<Valor> {
             return Some(v);
         }
     } else if !spec.outros.is_empty() {
-        let tn = type_name(&v);
-        if spec.outros.iter().any(|o| *o == *tn) {
-            return Some(v);
+        if let Valor::Registro(r) = &v {
+            if spec.outros.iter().any(|o| *o == r.tipo.name) {
+                return Some(v);
+            }
+        } else {
+            let tn = type_name(&v);
+            if spec.outros.iter().any(|o| *o == *tn) {
+                return Some(v);
+            }
         }
     }
     if spec.mascara & B_DECIMAL != 0 {

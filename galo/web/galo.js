@@ -1653,6 +1653,18 @@
     if (Array.isArray(c)) { const i = c.findIndex((x) => equals(x, v)); return i < 0 ? null : BigInt(i + 1); }
     throw erro('G322', `A função posição() espera um texto ou uma lista, mas recebeu ${artigo(typeName(c))}.`);
   });
+  nativa('posição_final', 2, 2, (vm, [c, v]) => {
+    if (typeof c === 'string') {
+      exigeTexto('posição_final', 2, v);
+      const i = c.lastIndexOf(v);
+      return i < 0 ? null : BigInt(Array.from(c.slice(0, i)).length + 1);
+    }
+    if (Array.isArray(c)) {
+      for (let i = c.length - 1; i >= 0; i--) if (equals(c[i], v)) return BigInt(i + 1);
+      return null;
+    }
+    throw erro('G322', `A função posição_final() espera um texto ou uma lista, mas recebeu ${artigo(typeName(c))}.`);
+  });
   nativa('fatia', 2, 3, (vm, a) => {
     const c = a[0];
     if (typeof c !== 'string' && !Array.isArray(c)) throw erro('G322', `A função fatia() espera um texto ou uma lista, mas recebeu ${artigo(typeName(c))}.`);
@@ -1692,9 +1704,18 @@
     return arredondarTexto(n, Number(casas));
   });
   nativa('é_número', 1, 1, (vm, [t]) => (isNum(t) ? true : typeof t === 'string' ? lerNumero(t) !== null : false));
+  const regexEmCache = new Map(); // padrões já compilados (como o módulo re do Python)
   function regex(fname, p, flags) {
     exigeTexto(fname, 2, p);
-    try { return new RegExp(p, flags); } catch (e) { throw erro('G322', `Expressão regular inválida em ${fname}(): ${e.message}.`); }
+    const chave = flags + '\u0000' + p;
+    let re = regexEmCache.get(chave);
+    if (re === undefined) {
+      try { re = new RegExp(p, flags); } catch (e) { throw erro('G322', `Expressão regular inválida em ${fname}(): ${e.message}.`); }
+      if (regexEmCache.size >= 256) regexEmCache.clear();
+      regexEmCache.set(chave, re);
+    }
+    re.lastIndex = 0;
+    return re;
   }
   nativa('corresponde', 2, 2, (vm, [t, p]) => regex('corresponde', p, 'u').test(exigeTexto('corresponde', 1, t)));
   nativa('procurar_todos', 2, 2, (vm, [t, p]) => Array.from(exigeTexto('procurar_todos', 1, t).matchAll(regex('procurar_todos', p, 'gu')), (m) => m[0]));

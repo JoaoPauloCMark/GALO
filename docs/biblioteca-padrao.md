@@ -6,7 +6,7 @@
 Todos os nomes podem ser escritos com ou sem acentos (`maiúsculas` ou `maiusculas`).
 Argumentos entre colchetes são opcionais. Posições de listas e textos começam em 1.
 A instrução `mostre` não é uma função: veja a [especificação](language-spec.md).
-São 126 funções internas e 1 constante(s).
+São 127 funções internas e 1 constante(s).
 Funções marcadas com *(só no servidor)* não existem na VM do navegador; as da seção
 *Página* só existem no navegador. Todo o resto funciona igual nos dois lugares.
 
@@ -85,6 +85,10 @@ Converte o texto para letras minúsculas.
 ### `posição(coleção, valor)` → `inteiro ou nulo`
 
 Posição (a partir de 1) da primeira ocorrência do valor no texto ou na lista; nulo se não existir.
+
+### `posição_final(coleção, valor)` → `inteiro ou nulo`
+
+Posição (a partir de 1) da última ocorrência do valor no texto ou na lista; nulo se não existir.
 
 ### `procurar_todos(texto, padrão)` → `lista`
 

@@ -51,6 +51,34 @@ class TestExpressaoSe(unittest.TestCase):
         self.assertEqual(codigos("mostre se 1 então 1 senão 2"), ["G215"])
 
 
+class TestSeNulo(unittest.TestCase):
+    """O operador `a ?? b`: valor alternativo quando `a` é nulo."""
+
+    def test_valor_ou_alternativa(self):
+        fonte = 'defina m como {"a": 1, "b": nulo}\nmostre m["a"] ?? 5, m["b"] ?? 5, obter(m, "c") ?? "x", nulo ?? nulo ?? 3'
+        self.assertEqual(executar(fonte), "1 5 x 3\n")
+
+    def test_lado_direito_so_quando_nulo(self):
+        fonte = ('defina n como 0\nfunção f()\n    n += 1\n    retorne 9\nfim\n'
+                 'mostre 1 ?? f(), n, nulo ?? f(), n, falso ?? f(), 0 ?? f(), "" ?? f(), n')
+        self.assertEqual(executar(fonte), "1 0 9 1 falso 0  1\n")
+
+    def test_precedencia_e_associatividade(self):
+        self.assertEqual(executar("mostre nulo ?? 3 * 2 > 5, (nulo ?? 2) + 1, nulo ?? 1 + 1"), "verdadeiro 3 2\n")
+        self.assertEqual(executar("defina x como nulo\nmostre x ?? x ?? [1]"), "[1]\n")
+        # + liga mais forte: 2 + nulo é avaliado antes do ??
+        self.assertEqual(codigos("mostre 2 + nulo ?? 3"), ["G212"])
+
+    def test_tipo_do_resultado(self):
+        # o compilador sabe que o resultado não é nulo quando a alternativa não é
+        self.assertEqual(codigos('defina t do tipo texto como nulo ?? "x"\nmostre t'), [])
+        self.assertEqual(codigos('mostre tamanho(nulo ?? [1, 2])'), [])
+        self.assertEqual(codigos('defina n do tipo inteiro como nulo ?? "x"'), ["G213"])
+
+    def test_varias_linhas(self):
+        self.assertEqual(executar("defina x como nulo ??\n    7\nmostre x"), "7\n")
+
+
 class TestParametros(unittest.TestCase):
     def test_valores_padrao_e_nomeados(self):
         fonte = ('função saudar(nome, saudação = "Olá", fim_ = "!")\n    retorne "{saudação}, {nome}{fim_}"\nfim\n'

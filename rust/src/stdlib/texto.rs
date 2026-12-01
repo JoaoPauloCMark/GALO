@@ -17,6 +17,7 @@ pub fn registrar(r: &mut Registro) {
     r.f("começa_com", "texto, prefixo", Some("booleano"), None, "Verdadeiro se o texto começar com o prefixo.", comeca_com);
     r.f("termina_com", "texto, sufixo", Some("booleano"), None, "Verdadeiro se o texto terminar com o sufixo.", termina_com);
     r.f("posição", "colecao, valor", Some("inteiro ou nulo"), Some("posição(coleção, valor)"), "Posição (a partir de 1) da primeira ocorrência do valor no texto ou na lista; nulo se não existir.", posicao);
+    r.f("posição_final", "colecao, valor", Some("inteiro ou nulo"), Some("posição_final(coleção, valor)"), "Posição (a partir de 1) da última ocorrência do valor no texto ou na lista; nulo se não existir.", posicao_final);
     r.f("fatia", "colecao, inicio, [fim]", Some("texto ou lista"), Some("fatia(coleção, início, [fim])"), "Parte de um texto ou lista, da posição início até a posição fim (inclusive).\nPosições negativas contam a partir do fim. Sem `fim`, vai até o último elemento.", fatia);
     r.f("caracteres", "texto", Some("lista"), None, "Lista com cada caractere do texto.", caracteres);
     r.f("código", "caractere", Some("inteiro"), Some("código(caractere)"), "Código Unicode de um caractere (por exemplo, código(\"A\") é 65).", codigo);
@@ -135,43 +136,60 @@ fn posicao(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     }
 }
 
-/// Limites (0-based, [a, b)) de fatia(coleção, início, fim).
-pub fn limites_fatia(n: usize, inicio: &BigInt, fim: Option<&BigInt>) -> (usize, usize) {
-    let n_b = BigInt::from(n);
-    let norm = |p: &BigInt| -> BigInt {
-        let mut p = p.clone();
-        if p < BigInt::from(0) {
-            p = &n_b + p + 1;
-        }
-        let um = BigInt::from(1);
-        let lim = &n_b + 1;
-        if p < um {
-            um
-        } else if p > lim {
-            lim
-        } else {
-            p
-        }
-    };
-    let zero = BigInt::from(0);
-    let a = if *inicio != zero { norm(inicio) } else { BigInt::from(1) };
-    let mut b = match fim {
-        None => n_b.clone(),
-        Some(f) => {
-            if *f != zero {
-                norm(f)
-            } else {
-                BigInt::from(0)
+fn posicao_final(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
+    match &a[0] {
+        Valor::Texto(t) => {
+            let v = exige_texto("posição_final", 2, &a[1])?;
+            match t.s.rfind(v.s.as_str()) {
+                None => Ok(Valor::Nulo),
+                Some(b) => Ok(Valor::Int(t.s[..b].chars().count() as i64 + 1)),
             }
         }
-    };
-    if b > n_b {
-        b = n_b.clone();
+        Valor::Lista(l) => {
+            let itens = l.itens.borrow().clone();
+            for (i, x) in itens.iter().enumerate().rev() {
+                if equals(x, &a[1])? {
+                    return Ok(Valor::Int(i as i64 + 1));
+                }
+            }
+            Ok(Valor::Nulo)
+        }
+        v => Err(erro("G322", format!("A função posição_final() espera um texto ou uma lista, mas recebeu {}.", artigo_de(v)))),
     }
-    use num_traits::ToPrimitive;
-    let a = (a - BigInt::from(1)).to_usize().unwrap_or(0);
-    let b = b.to_usize().unwrap_or(0);
-    (a, b)
+}
+
+/// Limites (0-based, [a, b)) de fatia(coleção, início, fim).
+/// Posições [a, b) de uma fatia (início e fim a partir de 1, negativos contam do fim, fim inclusive).
+/// Valores além do tamanho são limitados a ele, então inteiros grandes viram os extremos de i128.
+pub fn limites_fatia(n: usize, inicio: &Valor, fim: Option<&Valor>) -> (usize, usize) {
+    use num_traits::{Signed, ToPrimitive};
+    let como_i128 = |v: &Valor| -> i128 {
+        match v {
+            Valor::Int(i) => *i as i128,
+            Valor::Grande(g) => g.to_i128().unwrap_or(if g.is_negative() { i128::MIN / 4 } else { i128::MAX / 4 }),
+            _ => 0,
+        }
+    };
+    let n_i = n as i128;
+    let norm = |p: i128| -> i128 {
+        let p = if p < 0 { n_i + p + 1 } else { p };
+        p.clamp(1, n_i + 1)
+    };
+    let ini = como_i128(inicio);
+    let a = if ini != 0 { norm(ini) } else { 1 };
+    let b = match fim {
+        None => n_i,
+        Some(f) => {
+            let f = como_i128(f);
+            if f != 0 {
+                norm(f)
+            } else {
+                0
+            }
+        }
+    }
+    .min(n_i);
+    ((a - 1).max(0) as usize, b.max(0) as usize)
 }
 
 fn fatia(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
@@ -184,16 +202,14 @@ fn fatia(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     if let Some(f) = fim {
         exige_inteiro("fatia", 3, f)?;
     }
-    let inicio = a[1].como_bigint().unwrap();
-    let fim_b = fim.map(|f| f.como_bigint().unwrap());
     match col {
         Valor::Texto(t) => {
-            let (x, y) = limites_fatia(t.n, &inicio, fim_b.as_ref());
+            let (x, y) = limites_fatia(t.n, &a[1], fim);
             Ok(Valor::texto(if x < y { t.fatia(x, y) } else { String::new() }))
         }
         Valor::Lista(l) => {
             let itens = l.itens.borrow();
-            let (x, y) = limites_fatia(itens.len(), &inicio, fim_b.as_ref());
+            let (x, y) = limites_fatia(itens.len(), &a[1], fim);
             let v = if x < y { itens[x..y].to_vec() } else { Vec::new() };
             drop(itens);
             Ok(Valor::lista(v))
@@ -204,7 +220,7 @@ fn fatia(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 
 fn caracteres(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let t = exige_texto("caracteres", 1, &a[0])?;
-    Ok(Valor::lista(t.s.chars().map(|c| Valor::texto(c.to_string())).collect()))
+    Ok(Valor::lista(t.s.chars().map(Valor::caractere).collect()))
 }
 
 fn codigo(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
@@ -310,10 +326,30 @@ fn traduzir_padrao(p: &str) -> String {
     out
 }
 
-pub fn compilar_regex(fname: &str, padrao: &Valor) -> Res<fancy_regex::Regex> {
+/// Compila o padrão, guardando as expressões já compiladas (como o módulo `re` do Python):
+/// validar entradas com o mesmo padrão a cada pedido não recompila nada.
+pub fn compilar_regex(fname: &str, padrao: &Valor) -> Res<std::rc::Rc<fancy_regex::Regex>> {
+    const MAXIMO_EM_CACHE: usize = 256;
+    thread_local! {
+        static CACHE: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<fancy_regex::Regex>>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+    }
     let p = exige_texto(fname, 2, padrao)?;
-    fancy_regex::Regex::new(&traduzir_padrao(&p.s))
-        .map_err(|e| erro("G322", format!("Expressão regular inválida em {}(): {}.", fname, e)))
+    if let Some(re) = CACHE.with(|c| c.borrow().get(p.s.as_str()).cloned()) {
+        return Ok(re);
+    }
+    let re = std::rc::Rc::new(
+        fancy_regex::Regex::new(&traduzir_padrao(&p.s))
+            .map_err(|e| erro("G322", format!("Expressão regular inválida em {}(): {}.", fname, e)))?,
+    );
+    CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= MAXIMO_EM_CACHE {
+            c.clear();
+        }
+        c.insert(p.s.clone(), re.clone());
+    });
+    Ok(re)
 }
 
 fn erro_regex(fname: &str, e: fancy_regex::Error) -> Falha {

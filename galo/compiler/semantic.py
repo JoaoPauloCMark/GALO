@@ -884,6 +884,13 @@ class Analyzer:
                            side.line, side.col, 1, "Combine comparações, por exemplo: x > 0 e x < 10")
         return T.T_BOOL
 
+    def expr_SeNulo(self, e: A.SeNulo):
+        a = self.visit_expr(e.left)
+        b = self.visit_expr(e.right)
+        if a is None or b is None:
+            return None
+        return (a - T.T_NULO) | b
+
     def expr_Unario(self, e: A.Unario):
         t = self.visit_expr(e.operand)
         if e.op == "não":

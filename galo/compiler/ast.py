@@ -70,6 +70,13 @@ class Logico(Node):
 
 
 @dataclass(eq=False)
+class SeNulo(Node):
+    """`a ?? b`: o valor de `a`, ou `b` (avaliado só nesse caso) quando `a` é nulo."""
+    left: Node
+    right: Node
+
+
+@dataclass(eq=False)
 class Unario(Node):
     op: str  # "-" | "+" | "não"
     operand: Node

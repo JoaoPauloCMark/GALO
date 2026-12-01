@@ -583,7 +583,7 @@ pub fn index_get(obj: &Valor, idx: &Valor) -> Res<Valor> {
         }
         Valor::Texto(t) => {
             let i = position(t.n, idx, "texto", false)?;
-            Ok(Valor::texto(t.char_em(i).to_string()))
+            Ok(Valor::caractere(t.char_em(i)))
         }
         Valor::Mapa(m) => {
             let c = chave_valida(idx)?;
@@ -639,7 +639,7 @@ pub fn make_iter(v: &Valor, dois: bool) -> Res<Valor> {
             }
         }
         Valor::Texto(t) => {
-            let chars: Vec<Valor> = t.s.chars().map(|c| Valor::texto(c.to_string())).collect();
+            let chars: Vec<Valor> = t.s.chars().map(Valor::caractere).collect();
             if dois {
                 Iterador::Pares {
                     itens: chars.into_iter().enumerate().map(|(i, x)| (Valor::Int(i as i64 + 1), x)).collect(),

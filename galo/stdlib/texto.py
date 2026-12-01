@@ -99,6 +99,22 @@ def posicao(vm, colecao, valor):
     raise erro("G322", f"A função posição() espera um texto ou uma lista, mas recebeu {article(type_name(colecao))}.")
 
 
+@nativa("posição_final", retorna="inteiro ou nulo", assinatura="posição_final(coleção, valor)")
+def posicao_final(vm, colecao, valor):
+    """Posição (a partir de 1) da última ocorrência do valor no texto ou na lista; nulo se não existir."""
+    t = type(colecao)
+    if t is str:
+        exige_texto("posição_final", 2, valor)
+        i = colecao.rfind(valor)
+        return None if i < 0 else i + 1
+    if t is list:
+        for i in range(len(colecao) - 1, -1, -1):
+            if equals(colecao[i], valor):
+                return i + 1
+        return None
+    raise erro("G322", f"A função posição_final() espera um texto ou uma lista, mas recebeu {article(type_name(colecao))}.")
+
+
 def _slice_bounds(n: int, inicio: int, fim: int | None) -> tuple[int, int]:
     def norm(p: int) -> int:
         if p < 0:

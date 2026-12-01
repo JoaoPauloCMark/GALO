@@ -475,6 +475,17 @@ class CodeGen:
         fb.emit(Op.CHECK_BOOL, 1 if e.op == "e" else 2, e.right)
         fb.patch(jump)
 
+    def e_SeNulo(self, e: A.SeNulo) -> None:
+        fb = self.fb
+        self.expr(e.left)
+        fb.emit(Op.DUP, 0, e)
+        fb.emit(Op.CONST, fb.const(None), e)
+        fb.emit(Op.EQ, 0, e)
+        jump = fb.emit(Op.JUMP_IF_FALSE, 0, e)
+        fb.emit(Op.POP, 0, e)
+        self.expr(e.right)
+        fb.patch(jump)
+
     def e_Comparacao(self, e: A.Comparacao) -> None:
         fb = self.fb
 

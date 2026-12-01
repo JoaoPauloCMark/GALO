@@ -1146,7 +1146,7 @@ impl Parser {
     }
 
     fn parse_comparison(&mut self) -> R<Expr> {
-        let first = self.parse_additive()?;
+        let first = self.parse_coalesce()?;
         let mut ops = Vec::new();
         let mut operands = vec![first];
         let mut positions = Vec::new();
@@ -1155,12 +1155,34 @@ impl Parser {
             self.skip_newlines_after_operator();
             ops.push(op.kind.to_string());
             positions.push((op.line, op.col));
-            operands.push(self.parse_additive()?);
+            operands.push(self.parse_coalesce()?);
         }
         if ops.is_empty() {
             return Ok(operands.pop().unwrap());
         }
         Ok(Expr::novo(positions[0].0, positions[0].1, ExprK::Comparacao { ops, operands, op_positions: positions }))
+    }
+
+    /// a ?? b ?? c  ==  a ?? (b ?? c); mais forte que as comparações, mais fraco que + e -.
+    fn parse_coalesce(&mut self) -> R<Expr> {
+        let first = self.parse_additive()?;
+        if !self.check(&["??"]) {
+            return Ok(first);
+        }
+        let mut operands = vec![first];
+        let mut positions = Vec::new();
+        while self.check(&["??"]) {
+            let op = self.advance();
+            self.skip_newlines_after_operator();
+            positions.push((op.line, op.col));
+            operands.push(self.parse_additive()?);
+        }
+        let mut result = operands.pop().unwrap();
+        while let Some(left) = operands.pop() {
+            let (l, c) = positions.pop().unwrap();
+            result = Expr::novo(l, c, ExprK::SeNulo { left: Box::new(left), right: Box::new(result) });
+        }
+        Ok(result)
     }
 
     fn parse_additive(&mut self) -> R<Expr> {

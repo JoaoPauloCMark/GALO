@@ -148,7 +148,8 @@ expressão      = ou ;
 ou             = e , { 'ou' , e } ;
 e              = negação , { 'e' , negação } ;
 negação        = 'não' , negação | comparação ;
-comparação     = soma , { operador-comp , soma } ;              (* encadeável: 0 <= x < 10 *)
+comparação     = se-nulo , { operador-comp , se-nulo } ;        (* encadeável: 0 <= x < 10 *)
+se-nulo        = soma , [ '??' , se-nulo ] ;                     (* associativa à direita *)
 operador-comp  = '==' | '!=' | '<' | '<=' | '>' | '>=' | 'em' ;
 soma           = produto , { ( '+' | '-' ) , produto } ;
 produto        = unário , { ( '*' | '/' | '//' | '%' ) , unário } ;
@@ -175,11 +176,12 @@ Tabela de precedência resultante:
 | 2 | `e` | esquerda |
 | 3 | `não` | prefixo |
 | 4 | `==` `!=` `<` `<=` `>` `>=` `em` | encadeamento (`a < b < c` = `a < b e b < c`, com `b` avaliado uma vez) |
-| 5 | `+` `-` | esquerda |
-| 6 | `*` `/` `//` `%` | esquerda |
-| 7 | `-` `+` unários | prefixo |
-| 8 | `^` | direita (`2^3^2` = `2^9`; `-2^2` = `-4`) |
-| 9 (maior) | chamada `f()`, índice `x[i]`, campo `x.c` | esquerda |
+| 5 | `??` | direita (`a ?? b ?? c` = `a ?? (b ?? c)`) |
+| 6 | `+` `-` | esquerda |
+| 7 | `*` `/` `//` `%` | esquerda |
+| 8 | `-` `+` unários | prefixo |
+| 9 | `^` | direita (`2^3^2` = `2^9`; `-2^2` = `-4`) |
+| 10 (maior) | chamada `f()`, índice `x[i]`, campo `x.c` | esquerda |
 
 ## 3. Desambiguações
 

@@ -137,6 +137,7 @@ def gramatica() -> dict:
             "operadores": {"patterns": [
                 {"name": "keyword.operator.assignment.compound.galo", "match": r"\+=|-=|\*=|/="},
                 {"name": "keyword.operator.comparison.galo", "match": r"==|!=|<=|>=|<|>"},
+                {"name": "keyword.operator.null-coalescing.galo", "match": r"\?\?"},
                 {"name": "keyword.operator.arithmetic.galo", "match": r"//|[-+*/%^]"},
                 {"name": "keyword.operator.assignment.galo", "match": r"="},
                 {"name": "punctuation.separator.galo", "match": r"[,;:.]"},

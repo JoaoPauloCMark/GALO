@@ -138,7 +138,24 @@ O escopo é **léxico e de bloco**:
 `e`, `ou` e `não` exigem booleanos [G310/G215] e devolvem booleanos. `e` e `ou` são de curto-circuito:
 o lado direito só é avaliado se necessário.
 
-### 5.4 Condições
+### 5.4 Valor alternativo (`??`)
+
+`a ?? b` vale `a`, a não ser que `a` seja `nulo`: nesse caso vale `b`, e só então `b` é avaliado.
+É a forma de dar um padrão a algo que pode faltar, inclusive quando a chave existe com valor
+`nulo` (o que `obter(m, chave, padrão)` não cobre):
+
+```galo
+defina porta como variável_ambiente("PORTA") ?? "8080"
+defina tags como obter(pedido, "tags") ?? []
+defina nome como usuário.apelido ?? usuário.nome ?? "anônimo"
+```
+
+`??` liga mais forte que as comparações e mais fraco que `+` e `-`: `x ?? 0 > 10` é
+`(x ?? 0) > 10`, e `a ?? b + 1` é `a ?? (b + 1)`. Encadeado, associa à direita
+(`a ?? b ?? c` = `a ?? (b ?? c)`). Para o compilador, o tipo do resultado é o tipo de `a` sem
+`nulo`, somado ao de `b`.
+
+### 5.5 Condições
 
 As condições de `se` e `enquanto` precisam ser booleanas [G215 em compilação, G310 em execução].
 Não existe "valor verdadeiro implícito": em vez de `se lista então`, escreva `se tamanho(lista) > 0 então`.

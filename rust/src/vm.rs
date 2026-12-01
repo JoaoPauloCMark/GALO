@@ -388,6 +388,7 @@ impl Vm {
         }
         let globais = Globais::novas();
         let m = Rc::new(Modulo {
+            id: novo_id_tipo(),
             name: entry.name.clone(),
             globals: globais.clone(),
             exports: entry.exports.iter().map(|e| (canonico(e), e.clone())).collect(),
@@ -885,7 +886,7 @@ impl Vm {
                                 !co.typed()
                                     || co.param_types.iter().enumerate().all(|(i, spec)| match spec {
                                         None => true,
-                                        Some(sp) => sp.mascara & bit_de(&*self.pilha.as_ptr().add(fnpos + 1 + i)) != 0,
+                                        Some(sp) => aceita(sp, &*self.pilha.as_ptr().add(fnpos + 1 + i)),
                                     })
                             } {
                                 for _ in n..co.nlocals {
@@ -1228,14 +1229,24 @@ impl Vm {
                     self.empilhar(Valor::texto(s));
                 }
                 op::GET_FIELD => {
-                    // caminho rápido: registro do mesmo tipo da última vez nesta instrução
+                    // caminho rápido: o mesmo tipo de registro (ou o mesmo módulo) da última vez
+                    // nesta instrução; o cache guarda a posição do campo, do método ou da global
+                    let cel = code.cache_campo(pc / 2 - 1);
+                    let (id, i) = cel.get();
                     let rapido = match &*self.topo() {
-                        Valor::Registro(r) => {
-                            let (id, i) = code.cache_campo(pc / 2 - 1).get();
-                            if id == r.tipo.id {
+                        Valor::Registro(r) if id == r.tipo.id => {
+                            if i & CACHE_METODO == 0 {
                                 r.valores.borrow().get(i as usize).map(|v| v.copia())
                             } else {
+                                r.tipo.methods.get((i & !CACHE_METODO) as usize).map(|(_, f)| metodo_de(r, f))
+                            }
+                        }
+                        Valor::Modulo(m) if id == m.id => {
+                            let v = m.globals.ler(i as usize);
+                            if matches!(v, Valor::SemValor) {
                                 None
+                            } else {
+                                Some(v)
                             }
                         }
                         _ => None,
@@ -1245,18 +1256,27 @@ impl Vm {
                         continue;
                     }
                     let obj = self.pop();
+                    let chave = code.keys()[arg].as_str();
                     let r = match &obj {
                         Valor::Registro(r) => {
-                            let chave = &code.keys()[arg];
-                            match r.tipo.index.get(chave.as_str()).copied() {
-                                Some(i) => {
-                                    code.cache_campo(pc / 2 - 1).set((r.tipo.id, i as u32));
-                                    r.valores.borrow()[i].clone()
-                                }
-                                None => t!(self.field_get(&obj, &code.names[arg])),
+                            if let Some(&i) = r.tipo.index.get(chave) {
+                                cel.set((r.tipo.id, i as u32));
+                                r.valores.borrow()[i].clone()
+                            } else if let Some(mi) = r.tipo.methods.iter().position(|(k, _)| k == chave) {
+                                cel.set((r.tipo.id, CACHE_METODO | mi as u32));
+                                metodo_de(r, &r.tipo.methods[mi].1)
+                            } else {
+                                t!(self.field_get_k(&obj, &code.names[arg], chave))
                             }
                         }
-                        _ => t!(self.field_get(&obj, &code.names[arg])),
+                        Valor::Modulo(m) => {
+                            let v = t!(module_get(m, &code.names[arg], chave));
+                            if let Some(slot) = m.globals.indice_de(chave) {
+                                cel.set((m.id, slot as u32));
+                            }
+                            v
+                        }
+                        _ => t!(self.field_get_k(&obj, &code.names[arg], chave)),
                     };
                     self.empilhar(r);
                 }
@@ -1296,7 +1316,7 @@ impl Vm {
                             }
                         }
                     }
-                    t!(self.field_set(&obj, &code.names[arg], v));
+                    t!(self.field_set_k(&obj, &code.names[arg], code.keys()[arg].as_str(), v));
                 }
                 op::MAKE_FUNCTION => {
                     let fco = match &code.consts[arg] {
@@ -1505,26 +1525,28 @@ impl Vm {
     // ------------------------------------------------------------ campos
 
     pub fn field_get(&mut self, obj: &Valor, name: &str) -> Res<Valor> {
+        let key = canonical(name);
+        self.field_get_k(obj, name, &key)
+    }
+
+    /// `obj.name`, com a chave canônica do nome já calculada (`key`).
+    pub fn field_get_k(&mut self, obj: &Valor, name: &str, key: &str) -> Res<Valor> {
         match obj {
             Valor::Registro(r) => {
-                let key = canonical(name);
-                if let Some(&i) = r.tipo.index.get(key.as_ref()) {
+                if let Some(&i) = r.tipo.index.get(key) {
                     return Ok(r.valores.borrow()[i].clone());
                 }
-                if let Some(m) = r.tipo.metodo(&key) {
-                    let mt = Rc::new(Metodo { receptor: obj.clone(), funcao: m.clone() });
-                    crate::coletor::rastrear_metodo(&mt);
-                    return Ok(Valor::Metodo(mt));
+                if let Some(m) = r.tipo.metodo(key) {
+                    return Ok(metodo_de(r, m));
                 }
                 Err(record_field_error(r, name))
             }
-            Valor::Modulo(m) => module_get(m, name),
+            Valor::Modulo(m) => module_get(m, name, key),
             Valor::Objeto(o) => {
-                let key = canonical(name);
-                if let Some(m) = metodo_ligado(o, &key) {
+                if let Some(m) = metodo_ligado(o, key) {
                     return Ok(m);
                 }
-                if let Some(g) = o.prop_chave(&key) {
+                if let Some(g) = o.prop_chave(key) {
                     return g(self);
                 }
                 let mut opcoes = o.nomes_metodos();
@@ -1567,13 +1589,17 @@ impl Vm {
     }
 
     pub fn field_set(&mut self, obj: &Valor, name: &str, value: Valor) -> Res<()> {
+        let key = canonical(name);
+        self.field_set_k(obj, name, &key, value)
+    }
+
+    pub fn field_set_k(&mut self, obj: &Valor, name: &str, key: &str, value: Valor) -> Res<()> {
         match obj {
             Valor::Registro(r) => {
-                let key = canonical(name);
-                let i = match r.tipo.index.get(key.as_ref()) {
+                let i = match r.tipo.index.get(key) {
                     Some(&i) => i,
                     None => {
-                        if r.tipo.metodo(&key).is_some() {
+                        if r.tipo.metodo(key).is_some() {
                             return Err(falha(
                                 "G302",
                                 format!("'{}' é um método de {} e não pode receber outro valor.", name, r.tipo.name),
@@ -1604,7 +1630,7 @@ impl Vm {
                 drop(antigo);
                 Ok(())
             }
-            Valor::Objeto(o) => match o.setter_chave(&canonical(name)) {
+            Valor::Objeto(o) => match o.setter_chave(key) {
                 Some(s) => s(self, value),
                 None => Err(falha("G302", format!("'{}' de um {} não pode ser alterado.", name, o.tipo))),
             },
@@ -1734,9 +1760,18 @@ fn record_field_error(r: &Registro, name: &str) -> Falha {
     falha_s("G305", format!("O registro {} não possui o campo '{}'.", rt.name, name), s)
 }
 
-fn module_get(m: &Modulo, name: &str) -> Res<Valor> {
-    let key = canonico(name);
-    if !m.exporta(&key) {
+/// Método ligado: a função do registro que já sabe quem é `eu`.
+fn metodo_de(r: &Rc<Registro>, f: &Valor) -> Valor {
+    let mt = Rc::new(Metodo { receptor: Valor::Registro(r.clone()), funcao: f.clone() });
+    crate::coletor::rastrear_metodo(&mt);
+    Valor::Metodo(mt)
+}
+
+/// Marca, no cache de campos, que a posição guardada é a de um método.
+const CACHE_METODO: u32 = 1 << 31;
+
+fn module_get(m: &Modulo, name: &str, key: &str) -> Res<Valor> {
+    if !m.exporta(key) {
         let opcoes: Vec<String> = m.exports.iter().map(|(_, e)| e.clone()).collect();
         let close = crate::difflib::nome_proximo(name, &opcoes);
         let s = match close {
@@ -1745,7 +1780,7 @@ fn module_get(m: &Modulo, name: &str) -> Res<Valor> {
         };
         return Err(falha_s("G305", format!("O módulo '{}' não exporta '{}'.", m.name, name), s));
     }
-    match m.globals.obter(&key) {
+    match m.globals.obter(key) {
         Some(v) => Ok(v),
         None => Err(falha_s(
             "G301",
