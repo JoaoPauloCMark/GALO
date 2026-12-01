@@ -629,12 +629,24 @@ fn main() {
             .with_icon(egui::IconData { rgba, width: w, height: h }),
         ..Default::default()
     };
-    let r = eframe::run_native("Instalar a GALO", opcoes, Box::new(move |cc| Ok(Box::new(App::novo(cc, captura)))));
-    if let Err(e) = r {
-        eprintln!(
-            "Não foi possível abrir a janela do instalador ({}).\nPara instalar pelo terminal: ./GALO-Instalador-Linux --sem-interface",
-            e
-        );
-        std::process::exit(1);
-    }
+    // sem OpenGL (máquina virtual sem aceleração, sessão remota...) a janela pode não abrir:
+    // em vez de fechar com um erro do sistema, explica como instalar pelo terminal
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        eframe::run_native("Instalar a GALO", opcoes, Box::new(move |cc| Ok(Box::new(App::novo(cc, captura)))))
+            .map_err(|e| e.to_string())
+    }));
+    let erro = match r {
+        Ok(Ok(())) => return,
+        Ok(Err(e)) => e,
+        Err(p) => p
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_else(|| "erro inesperado".into()),
+    };
+    eprintln!(
+        "Não foi possível abrir a janela do instalador ({}).\nPara instalar pelo terminal: ./GALO-Instalador-Linux --sem-interface",
+        erro
+    );
+    std::process::exit(1);
 }
