@@ -1,6 +1,6 @@
 # Gramática formal da GALO
 
-Esta é a gramática oficial da GALO 0.2, em EBNF (ISO 14977 simplificada):
+Esta é a gramática oficial da GALO 0.3, em EBNF (ISO 14977 simplificada):
 `{ x }` repete zero ou mais vezes, `[ x ]` é opcional, `|` separa alternativas e
 textos entre aspas simples são símbolos terminais. Cada regra sintática
 corresponde a um método `parse_*` em [`galo/compiler/parser.py`](../galo/compiler/parser.py).

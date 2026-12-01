@@ -14,7 +14,7 @@
 importe carregar_exemplos de "exemplos.galo"
 importe realçar, PALAVRAS_CHAVE, LITERAIS de "compartilhado/realce.galo"
 
-constante VERSÃO como "0.2"
+constante VERSÃO como "0.3"
 constante REPOSITÓRIO como "https://github.com/JoaoPauloCMark/GALO"
 constante LIMITE_CÓDIGO como 20000
 

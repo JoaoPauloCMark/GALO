@@ -83,10 +83,12 @@ sistema em [Releases](https://github.com/JoaoPauloCMark/GALO/releases/latest) e 
 | Windows 10 e 11 | [GALO-Instalador-Windows.exe](https://github.com/JoaoPauloCMark/GALO/releases/latest/download/GALO-Instalador-Windows.exe) |
 | macOS (M1, M2, M3…) | [GALO-Instalador-macOS-AppleSilicon.pkg](https://github.com/JoaoPauloCMark/GALO/releases/latest/download/GALO-Instalador-macOS-AppleSilicon.pkg) |
 | macOS (Intel) | [GALO-Instalador-macOS-Intel.pkg](https://github.com/JoaoPauloCMark/GALO/releases/latest/download/GALO-Instalador-macOS-Intel.pkg) |
+| Linux (com janela, sem root) | [GALO-Instalador-Linux](https://github.com/JoaoPauloCMark/GALO/releases/latest/download/GALO-Instalador-Linux) → torne executável (botão direito → Propriedades) e dê dois cliques |
 | Ubuntu, Debian, Mint… | [galo-linux-amd64.deb](https://github.com/JoaoPauloCMark/GALO/releases/latest/download/galo-linux-amd64.deb) |
-| Qualquer Linux (sem root) | [galo-linux-x64.tar.gz](https://github.com/JoaoPauloCMark/GALO/releases/latest/download/galo-linux-x64.tar.gz) → `sh instalar.sh` |
+| Qualquer Linux, pelo terminal | [galo-linux-x64.tar.gz](https://github.com/JoaoPauloCMark/GALO/releases/latest/download/galo-linux-x64.tar.gz) → `sh instalar.sh` |
 
-O instalador coloca o comando `galo` no PATH, faz o sistema reconhecer os arquivos `.galo` e
+Todos abrem uma janela com o galinho para escolher a pasta e as opções. O instalador coloca o
+comando `galo` no PATH, faz o sistema reconhecer os arquivos `.galo` e
 instala a extensão no VS Code, Cursor ou VSCodium (para um editor instalado depois: `galo extensao`).
 Detalhes em [instalador/README.md](instalador/README.md).
 
@@ -310,7 +312,7 @@ aleatórias comparadas entre as duas VMs. As funções matemáticas (`seno`, `lo
 fracionárias...) são corretamente arredondadas pela própria GALO e conferidas contra uma referência
 de 60 dígitos: dão os mesmos bits no Python, no Chrome, no Edge, no Firefox e no WebKit.
 
-## Limitações desta versão (0.2)
+## Limitações desta versão (0.3)
 
 * Não há tipos genéricos (`lista de Tarefa`), herança entre registros nem `async/await` (o navegador
   usa funções de retorno em `buscar`).

@@ -1,4 +1,4 @@
-# Especificação da linguagem GALO 0.2
+# Especificação da linguagem GALO 0.3
 
 A sintaxe formal está em [grammar.md](grammar.md). Este documento define o
 **significado** de cada construção. Quando o texto diz que algo "é um erro", o

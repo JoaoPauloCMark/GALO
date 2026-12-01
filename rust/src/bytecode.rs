@@ -24,7 +24,7 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 pub const VERSAO_BYTECODE: u16 = 2;
-pub const VERSAO_GALO: &str = "0.2.0";
+pub const VERSAO_GALO: &str = "0.3.0";
 pub const MAGIC: &[u8] = b"GALOC\x00";
 
 pub mod op {

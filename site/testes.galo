@@ -106,7 +106,8 @@ verificar("https://github.com/JoaoPauloCMark/GALO/archive/refs/heads/main.zip" e
 verificar("sh instalar.sh" em r.corpo e "python3 -m galo" em r.corpo, "instruções de instalação")
 verificar(tamanho(procurar_todos(r.corpo, "data-copiar=")) == 4, "os 4 comandos têm botão de copiar")
 para cada instalador em ["GALO-Instalador-Windows.exe", "GALO-Instalador-macOS-AppleSilicon.pkg",
-                         "GALO-Instalador-macOS-Intel.pkg", "galo-linux-amd64.deb", "galo-linux-x64.tar.gz"] faça
+                         "GALO-Instalador-macOS-Intel.pkg", "GALO-Instalador-Linux", "galo-linux-amd64.deb",
+                         "galo-linux-x64.tar.gz"] faça
     verificar("/releases/latest/download/" + instalador em r.corpo, "link para o instalador {instalador}")
 fim
 
