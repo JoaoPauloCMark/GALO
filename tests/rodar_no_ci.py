@@ -15,6 +15,10 @@ def _escapar(texto: str) -> str:
 
 
 def main() -> int:
+    # as anotações precisam sair em UTF-8 (no Windows, a saída padrão usaria a página de código do console)
+    for fluxo in (sys.stdout, sys.stderr):
+        if hasattr(fluxo, "reconfigure"):
+            fluxo.reconfigure(encoding="utf-8")
     nomes = sys.argv[1:] or ["test_nativo"]
     suite = unittest.defaultTestLoader.loadTestsFromNames(nomes)
     resultado = unittest.TextTestRunner(verbosity=2).run(suite)

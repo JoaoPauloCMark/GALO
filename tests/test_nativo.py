@@ -173,7 +173,8 @@ class TestMaquinaNativaIgual(unittest.TestCase):
             programa = os.path.join(pasta, "programa.galo")
             with open(programa, "w", encoding="utf-8") as f:
                 f.write(fonte)
-            env = dict(os.environ, PYTHONPATH=RAIZ, GALO_SEM_COR="1")
+            # UTF-8 nas duas (sem isso, no Windows a referência escreve na codificação do console)
+            env = dict(os.environ, PYTHONPATH=RAIZ, GALO_SEM_COR="1", PYTHONIOENCODING="utf-8")
             py = subprocess.run([sys.executable, "-m", "galo", "executar", programa], capture_output=True, env=env,
                                 text=True, encoding="utf-8", timeout=600)
             rs = subprocess.run([GALO_RUST, "executar", programa], capture_output=True, env=env, text=True,
