@@ -68,7 +68,8 @@ jobs:
           if-no-files-found: error
 
   construir-macos:
-    runs-on: macos-latest
+    # Mac Intel: a fila dos Macs ARM do GitHub às vezes não tem máquina; daqui saem os dois .pkg
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -155,7 +156,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 10
         run: |
-          sudo apt-get -o Acquire::Retries=3 install -y xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0
+          sudo apt-get -o Acquire::Retries=3 install -y xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libxkbcommon-x11-0
           if ! LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" \
                "$GITHUB_WORKSPACE/instaladores/GALO-Instalador-Linux" --captura "$RUNNER_TEMP/telas-instalador" 2> erro.txt; then
             echo "::warning title=Telas do instalador::$(head -c 3000 erro.txt | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"
