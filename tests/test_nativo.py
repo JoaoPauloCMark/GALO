@@ -112,11 +112,14 @@ class TestCompiladorNativoIgual(unittest.TestCase):
         """`galo ast` (a árvore sintática mostrada ao usuário) é a mesma nas duas implementações."""
         caminhos = sorted(c for c in glob.glob(os.path.join(RAIZ, "**", "*.galo"), recursive=True)
                           if os.sep + "rust" + os.sep not in c)
-        env = dict(os.environ, PYTHONPATH=RAIZ, GALO_SEM_COR="1")
+        # texto em UTF-8, com as quebras de linha normalizadas (no Windows o Python escreve \r\n)
+        env = dict(os.environ, PYTHONPATH=RAIZ, GALO_SEM_COR="1", PYTHONIOENCODING="utf-8")
         diferentes = []
         for c in caminhos:
-            ref = subprocess.run([sys.executable, "-m", "galo", "ast", c], capture_output=True, env=env, timeout=120)
-            nat = subprocess.run([GALO_RUST, "ast", c], capture_output=True, env=env, timeout=120)
+            ref = subprocess.run([sys.executable, "-m", "galo", "ast", c], capture_output=True, env=env, timeout=120,
+                                 text=True, encoding="utf-8")
+            nat = subprocess.run([GALO_RUST, "ast", c], capture_output=True, env=env, timeout=120,
+                                 text=True, encoding="utf-8")
             if (ref.returncode, ref.stdout, ref.stderr) != (nat.returncode, nat.stdout, nat.stderr):
                 diferentes.append(os.path.relpath(c, RAIZ))
         self.assertEqual(diferentes, [])

@@ -10,8 +10,23 @@ cliques e pronto. Não é preciso ter Python nem baixar o repositório.
 | Windows 10 e 11 | `GALO-Instalador-Windows.exe` | `%LOCALAPPDATA%\Programs\GALO` (só para o usuário, sem administrador) |
 | macOS (Apple Silicon) | `GALO-Instalador-macOS-AppleSilicon.pkg` | `/usr/local/bin/galo` (e `/usr/local/share/galo`) |
 | macOS (Intel) | `GALO-Instalador-macOS-Intel.pkg` | `/usr/local/bin/galo` (e `/usr/local/share/galo`) |
+| Linux (com janela) | `GALO-Instalador-Linux` | a pasta escolhida (padrão `~/.local/share/galo`) e `~/.local/bin/galo` (sem root) |
 | Ubuntu, Debian, Mint... | `galo-linux-amd64.deb` | `/usr/bin/galo` (e `/usr/share/galo`) |
 | Qualquer Linux | `galo-linux-x64.tar.gz` → `sh instalar.sh` | `~/.local/share/galo` e `~/.local/bin/galo` (sem root) |
+
+## Como são as telas
+
+* **Windows:** assistente em português (boas-vindas, licença, componentes, escolha da pasta,
+  progresso e conclusão), com o galinho na lateral e no cabeçalho.
+* **macOS:** o Instalador do sistema, com o galinho ao fundo, boas-vindas, licença e conclusão.
+* **Linux:** `GALO-Instalador-Linux`, uma janela própria (feita em Rust com egui, em
+  [`interface/`](interface/)): pasta de instalação com "Escolher…", opções (comando no PATH,
+  arquivos `.galo`, extensão nos editores), progresso e conclusão. Rodado de novo, oferece
+  reinstalar ou desinstalar. Funciona em Wayland e X11, com glibc 2.28 ou mais nova (Debian 10,
+  Ubuntu 18.10, Fedora 29, RHEL 8 em diante). Como todo programa baixado da internet, precisa
+  virar executável antes do primeiro uso: botão direito → Propriedades → "Executar como programa",
+  ou `chmod +x GALO-Instalador-Linux`. Sem tela (servidores, SSH):
+  `./GALO-Instalador-Linux --sem-interface` (veja `--ajuda`).
 
 ## O que cada instalador faz
 
@@ -53,6 +68,11 @@ python3 instalador/construir.py macos-arm64 macos-x64   # no macOS
 python3 instalador/construir.py linux-x64 --binario linux-x64=rust/target/release/galo  # com um galo já compilado
 ```
 
+O instalador gráfico do Linux é compilado com o `cargo` em `interface/`; com
+`GALO_INTERFACE_GLIBC=2.28` (como no CI), usa o [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild)
+para funcionar em distribuições mais antigas. `interface/target/release/galo-instalador --captura PASTA`
+grava as telas em PNG.
+
 O executável de cada sistema é compilado com o `cargo` (`cargo build --release --target ...`):
 é preciso o [Rust](https://rustup.rs) com os alvos instalados (`rustup target add
 x86_64-unknown-linux-musl x86_64-pc-windows-gnu`, mais o `musl-tools` e o `mingw-w64` no Linux;
@@ -62,8 +82,10 @@ no macOS, `aarch64-apple-darwin` e `x86_64-apple-darwin`). Os arquivos vão para
 |---------|-------|
 | `construir.py` | monta tudo: compila o `galo` nativo de cada sistema, empacota a extensão e gera cada instalador |
 | `windows/galo.nsi` | instalador do Windows (NSIS), em português |
+| `windows/boas-vindas.bmp`, `windows/cabecalho.bmp` | arte do galinho no assistente do Windows |
+| `interface/` | o instalador gráfico do Linux (Rust + egui); a GALO vai anexada ao final do executável |
 | `windows/caminho.ps1` | o ajuste do PATH do usuário |
-| `macos/` | script de pós-instalação e textos do instalador do macOS |
+| `macos/` | script de pós-instalação, textos e fundo (`recursos/fundo.png`) do instalador do macOS |
 | `linux/` | tipo de arquivo, atalho "Abrir com GALO" e o `instalar.sh` do `.tar.gz` |
 | `icones/` | ícone da GALO (SVG, PNG e ICO) |
 | `teste.galo` | verificação rápida de uma instalação |

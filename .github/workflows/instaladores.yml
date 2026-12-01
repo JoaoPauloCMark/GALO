@@ -45,7 +45,16 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
+      - name: Zig e cargo-zigbuild (instalador gráfico do Linux compatível com glibc 2.28)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/zig.tar.xz" https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  $RUNNER_TEMP/zig.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
+          cargo install cargo-zigbuild --locked
       - name: Construir
+        env:
+          GALO_INTERFACE_GLIBC: "2.28"
         run: python instalador/construir.py linux-x64 windows-x64
       - uses: actions/upload-artifact@v7
         with:
@@ -109,7 +118,7 @@ jobs:
         working-directory: tests
         env:
           GALO_RUST: /usr/bin/galo
-        run: python -m unittest test_nativo -v
+        run: python rodar_no_ci.py test_nativo
       - name: Desinstalar o .deb
         run: |
           sudo apt-get remove -y galo
@@ -123,6 +132,31 @@ jobs:
           ~/.local/bin/galo executar teste.galo
           sh galo-linux-x64/instalar.sh --desinstalar
           test ! -e ~/.local/bin/galo
+      - name: Instalador gráfico, pelo modo sem janela (a mesma rotina da janela)
+        run: |
+          instalador="$GITHUB_WORKSPACE/instaladores/GALO-Instalador-Linux"
+          chmod +x "$instalador"   # os artefatos do Actions não guardam a permissão de execução
+          casa="$RUNNER_TEMP/casa-grafico"
+          mkdir -p "$casa"
+          HOME="$casa" "$instalador" --sem-interface --sem-editores
+          test -L "$casa/.local/bin/galo"
+          HOME="$casa" bash -ic "cd '$RUNNER_TEMP' && galo executar teste.galo"
+          test -f "$casa/.local/share/applications/galo.desktop"
+          HOME="$casa" "$instalador" --desinstalar
+          test ! -e "$casa/.local/bin/galo"
+          test ! -e "$casa/.local/share/galo"
+      - name: Telas do instalador gráfico (numa tela virtual)
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y xvfb
+          xvfb-run -a "$GITHUB_WORKSPACE/instaladores/GALO-Instalador-Linux" --captura "$RUNNER_TEMP/telas-instalador"
+          ls -la "$RUNNER_TEMP/telas-instalador"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: telas-instalador-linux
+          path: ${{ runner.temp }}/telas-instalador
+          if-no-files-found: ignore
 
   testar-windows:
     needs: construir-linux-windows
@@ -161,7 +195,7 @@ jobs:
         working-directory: tests
         run: |
           $env:GALO_RUST = Join-Path $env:LOCALAPPDATA 'Programs\GALO\galo.exe'
-          python -m unittest test_nativo -v
+          python rodar_no_ci.py test_nativo
           if ($LASTEXITCODE -ne 0) { throw "a GALO nativa difere da referência" }
       - name: PATH, arquivos .galo e "Aplicativos instalados"
         run: |
@@ -219,7 +253,7 @@ jobs:
         working-directory: tests
         env:
           GALO_RUST: /usr/local/bin/galo
-        run: python -m unittest test_nativo -v
+        run: python rodar_no_ci.py test_nativo
 
   publicar:
     needs: [testar-linux, testar-windows, testar-macos]
@@ -251,8 +285,9 @@ jobs:
           | Windows 10 e 11 | **GALO-Instalador-Windows.exe** |
           | macOS com chip M1, M2, M3... | **GALO-Instalador-macOS-AppleSilicon.pkg** |
           | macOS com Intel | **GALO-Instalador-macOS-Intel.pkg** |
+          | Linux (instalador com janela, sem root) | **GALO-Instalador-Linux** (torne executável e dê dois cliques) |
           | Ubuntu, Debian, Mint... | **galo-linux-amd64.deb** |
-          | Qualquer Linux, sem root | **galo-linux-x64.tar.gz** (descompacte e rode \`sh instalar.sh\`) |
+          | Qualquer Linux, pelo terminal | **galo-linux-x64.tar.gz** (descompacte e rode \`sh instalar.sh\`) |
 
           Os instaladores ainda não têm assinatura digital. No Windows, se aparecer "O Windows protegeu
           o computador", clique em **Mais informações → Executar assim mesmo**. No macOS, se o

@@ -17,6 +17,7 @@ Resultado, em dist/instaladores/:
   GALO-Instalador-Windows.exe               instalador gráfico, por usuário (sem administrador)
   GALO-Instalador-macOS-AppleSilicon.pkg     Macs com chip M1, M2, M3...
   GALO-Instalador-macOS-Intel.pkg            Macs com processador Intel
+  GALO-Instalador-Linux                     instalador gráfico para Linux, por usuário (sem root)
   galo-linux-amd64.deb                      Debian, Ubuntu, Mint...
   galo-linux-x64.tar.gz                     qualquer Linux, sem root (sh instalar.sh)
 """
@@ -25,9 +26,11 @@ from __future__ import annotations
 
 import argparse
 import glob
+import io
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -131,6 +134,65 @@ def pacote_tar_linux(base: str, saida: str) -> str:
     return destino
 
 
+# Marca do fim do instalador gráfico: [executável][arquivos .tar.gz][tamanho u64][MARCA]
+# (lida por instalador/interface/src/instalacao.rs).
+MARCA_INSTALADOR = b"GALOINS1"
+
+
+def compilar_interface() -> str:
+    """O instalador gráfico do Linux (instalador/interface, em Rust com egui)."""
+    pronto = os.environ.get("GALO_INSTALADOR_INTERFACE")
+    if pronto:
+        return pronto
+    cargo = os.environ.get("CARGO") or shutil.which("cargo")
+    if not cargo:
+        sys.exit("cargo (Rust) não encontrado: instale o Rust (https://rustup.rs) ou indique o caminho em CARGO")
+    manifesto = os.path.join(AQUI, "interface", "Cargo.toml")
+    glibc = os.environ.get("GALO_INTERFACE_GLIBC")
+    if glibc:
+        # com o cargo-zigbuild, o executável funciona com glibc a partir desta versão (2.28 = Debian 10,
+        # Ubuntu 18.10, RHEL 8); compilado direto, exigiria a glibc da máquina que compilou
+        print(f"  compilando o instalador gráfico do Linux (glibc {glibc})...")
+        triplo = f"x86_64-unknown-linux-gnu.{glibc}"
+        subprocess.run([cargo, "zigbuild", "--release", "--locked", "--target", triplo, "--manifest-path", manifesto], check=True)
+        return os.path.join(AQUI, "interface", "target", "x86_64-unknown-linux-gnu", "release", "galo-instalador")
+    print("  compilando o instalador gráfico do Linux...")
+    subprocess.run([cargo, "build", "--release", "--locked", "--manifest-path", manifesto], check=True)
+    return os.path.join(AQUI, "interface", "target", "release", "galo-instalador")
+
+
+def instalador_grafico_linux(base: str, saida: str, versao: str) -> str:
+    """GALO-Instalador-Linux: a janela de instalação com os arquivos da GALO anexados ao final."""
+    interface = compilar_interface()
+    pacote = io.BytesIO()
+    with tarfile.open(fileobj=pacote, mode="w:gz") as tar:
+        def acrescentar(nome: str, dados: bytes, modo: int = 0o644) -> None:
+            info = tarfile.TarInfo(nome)
+            info.size = len(dados)
+            info.mode = modo
+            tar.addfile(info, io.BytesIO(dados))
+
+        def ler(caminho: str) -> bytes:
+            with open(caminho, "rb") as f:
+                return f.read()
+
+        acrescentar("galo", ler(os.path.join(base, "galo")), 0o755)
+        acrescentar("galo.vsix", ler(os.path.join(base, "galo.vsix")))
+        acrescentar("LICENSE", ler(os.path.join(base, "LICENSE")))
+        acrescentar("galo.svg", ler(os.path.join(AQUI, "icones", "galo.svg")))
+        acrescentar("galo.xml", ler(os.path.join(AQUI, "linux", "galo.xml")))
+        acrescentar("galo.desktop", ler(os.path.join(AQUI, "linux", "galo.desktop")))
+        acrescentar("versao", versao.encode())
+    dados = pacote.getvalue()
+    destino = os.path.join(saida, "GALO-Instalador-Linux")
+    with open(interface, "rb") as f:
+        executavel = f.read()
+    with open(destino, "wb") as f:
+        f.write(executavel + dados + struct.pack("<Q", len(dados)) + MARCA_INSTALADOR)
+    os.chmod(destino, 0o755)
+    return destino
+
+
 def pacote_deb(base: str, saida: str, versao: str) -> str:
     raiz = os.path.join(os.path.dirname(base), "deb")
     shutil.rmtree(raiz, ignore_errors=True)
@@ -200,6 +262,8 @@ def pacote_windows(base: str, saida: str, versao: str) -> str:
         sys.exit("makensis (NSIS) não encontrado: instale o pacote nsis ou indique o caminho em MAKENSIS")
     shutil.copy(os.path.join(AQUI, "windows", "caminho.ps1"), os.path.join(base, "caminho.ps1"))
     shutil.copy(os.path.join(AQUI, "icones", "galo.ico"), os.path.join(base, "galo.ico"))
+    for imagem in ("boas-vindas.bmp", "cabecalho.bmp"):
+        shutil.copy(os.path.join(AQUI, "windows", imagem), os.path.join(base, imagem))
     with open(os.path.join(RAIZ, "LICENSE"), encoding="utf-8") as f:
         licenca = f.read()
     with open(os.path.join(base, "LICENSE.txt"), "w", encoding="utf-8-sig", newline="\r\n") as f:
@@ -243,6 +307,8 @@ def pacote_macos(alvo: str, base: str, saida: str, versao: str) -> str:
     escrever(distribuicao, f"""<?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
     <title>GALO {versao}</title>
+    <background file="fundo.png" mime-type="image/png" alignment="bottomleft" scaling="none"/>
+    <background-darkAqua file="fundo.png" mime-type="image/png" alignment="bottomleft" scaling="none"/>
     <welcome file="bem-vindo.html" mime-type="text/html"/>
     <license file="LICENSE.txt"/>
     <conclusion file="conclusao.html" mime-type="text/html"/>
@@ -279,7 +345,8 @@ def main() -> None:
             base = montar(alvo, trabalho, binarios.get(alvo))
             sistema = ALVOS[alvo]["sistema"]
             if sistema == "linux":
-                gerados = [pacote_tar_linux(base, args.saida), pacote_deb(base, args.saida, versao)]
+                gerados = [instalador_grafico_linux(base, args.saida, versao), pacote_tar_linux(base, args.saida),
+                           pacote_deb(base, args.saida, versao)]
             elif sistema == "windows":
                 gerados = [pacote_windows(base, args.saida, versao)]
             else:

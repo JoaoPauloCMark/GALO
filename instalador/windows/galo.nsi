@@ -35,6 +35,13 @@ VIAddVersionKey /LANG=1046 "LegalCopyright" "Projeto GALO — licença MIT"
 
 !define MUI_ICON "${ORIGEM}\galo.ico"
 !define MUI_UNICON "${ORIGEM}\galo.ico"
+; o galinho na lateral das telas de boas-vindas e de conclusão, e no cabeçalho das demais
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${ORIGEM}\boas-vindas.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${ORIGEM}\boas-vindas.bmp"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "${ORIGEM}\cabecalho.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "${ORIGEM}\cabecalho.bmp"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Bem-vindo à GALO ${VERSAO}"
 !define MUI_WELCOMEPAGE_TEXT "A GALO é uma linguagem de programação em português.$\r$\n$\r$\nEste instalador coloca no seu computador tudo o que a linguagem precisa (não é preciso ter Python instalado), o comando galo para usar em qualquer pasta, o reconhecimento dos arquivos .galo e a extensão para editores de código.$\r$\n$\r$\nNão é preciso ser administrador."
@@ -59,7 +66,7 @@ Section "GALO (obrigatório)" SecGalo
   ; atualização: versões anteriores traziam um Python próprio (runtime) e o galo.cmd
   RMDir /r "$INSTDIR\runtime"
   Delete "$INSTDIR\galo.cmd"
-  File /r "${ORIGEM}\*.*"
+  File /r /x boas-vindas.bmp /x cabecalho.bmp "${ORIGEM}\*.*"
   WriteUninstaller "$INSTDIR\desinstalar.exe"
   WriteRegStr HKCU "${CHAVE_APP}" "Pasta" "$INSTDIR"
   WriteRegStr HKCU "${CHAVE_APP}" "Versao" "${VERSAO}"

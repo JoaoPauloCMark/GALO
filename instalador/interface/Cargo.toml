@@ -1,0 +1,24 @@
+[package]
+name = "galo-instalador"
+version = "0.2.0"
+edition = "2021"
+description = "Instalador gráfico da GALO (Linux)"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "galo-instalador"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+flate2 = "1.1"
+tar = "0.4"
+png = "0.18"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true

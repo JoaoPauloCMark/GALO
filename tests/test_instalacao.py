@@ -16,6 +16,7 @@ Tudo roda sobre uma cópia do código: a construção do pacote cria build/ e *.
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -265,18 +266,22 @@ class TestInstaladoresNativos(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cargo = os.environ.get("CARGO") or shutil.which("cargo")
-        if not os.path.isfile(GALO_RUST) and not cargo:
-            raise unittest.SkipTest("nem o galo nativo compilado nem o cargo estão disponíveis")
+        interface = os.path.join(RAIZ, "instalador", "interface", "target", "release", "galo-instalador")
+        if not cargo and not (os.path.isfile(GALO_RUST) and os.path.isfile(interface)):
+            raise unittest.SkipTest("nem o cargo nem o galo nativo e o instalador gráfico já compilados estão disponíveis")
         cls._tmp = tempfile.TemporaryDirectory(prefix="galo-nativos-")
         cls.saida = os.path.join(cls._tmp.name, "dist")
         alvos = ["linux-x64"]
         extra = []
+        env = {}
         if os.path.isfile(GALO_RUST):
             extra += ["--binario", f"linux-x64={GALO_RUST}"]
+        if os.path.isfile(interface):
+            env["GALO_INSTALADOR_INTERFACE"] = interface
         if (shutil.which("makensis") or os.environ.get("MAKENSIS")) and cargo:
             alvos.append("windows-x64")
         r = rodar(sys.executable, os.path.join(RAIZ, "instalador", "construir.py"), *alvos, *extra,
-                  "--saida", cls.saida)
+                  "--saida", cls.saida, env=env)
         if r.returncode != 0:
             cls._tmp.cleanup()
             raise AssertionError(r.stdout + r.stderr)
@@ -314,6 +319,42 @@ class TestInstaladoresNativos(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(os.path.exists(galo))
         self.assertFalse(os.path.exists(os.path.join(casa, ".local", "share", "galo")))
+
+    def test_instalador_grafico_instala_usa_e_desinstala(self):
+        """GALO-Instalador-Linux, pelo modo sem janela (a mesma rotina que a janela usa)."""
+        instalador = os.path.join(self.saida, "GALO-Instalador-Linux")
+        with open(instalador, "rb") as f:
+            self.assertEqual(f.read()[-8:], b"GALOINS1")   # os arquivos da GALO vão anexados
+        self.assertTrue(os.access(instalador, os.X_OK))
+        with tempfile.TemporaryDirectory() as casa:
+            with open(os.path.join(casa, ".bashrc"), "w") as f:
+                f.write("alias ll='ls -l'\n")
+            env = {"HOME": casa, "PATH": "/usr/bin:/bin"}
+            r = subprocess.run([instalador, "--sem-interface", "--sem-editores"], env=env, capture_output=True,
+                               text=True, timeout=300)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("GALO 0.2.0 instalada em", r.stdout)
+            comando = os.path.join(casa, ".local", "bin", "galo")
+            self.assertTrue(os.path.islink(comando))
+            # um terminal novo já encontra o comando (bloco no .bashrc)
+            teste = shlex.quote(os.path.join(RAIZ, "instalador", "teste.galo"))
+            r = subprocess.run(["bash", "-ic", "cd /tmp && galo executar " + teste],
+                               env=env, capture_output=True, text=True, timeout=120)
+            self.assertIn("GALO funcionando", r.stdout, r.stderr)
+            with open(os.path.join(casa, ".local", "share", "applications", "galo.desktop"), encoding="utf-8") as f:
+                self.assertIn("/bin/galo abrir %f", f.read())
+            self.assertTrue(os.path.isfile(os.path.join(casa, ".local", "share", "mime", "packages", "galo.xml")))
+            # reinstalar sem uma das opções desfaz o que ela tinha feito
+            r = subprocess.run([instalador, "--sem-interface", "--sem-editores", "--sem-arquivos"], env=env,
+                               capture_output=True, text=True, timeout=300)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(casa, ".local", "share", "applications", "galo.desktop")))
+            r = subprocess.run([instalador, "--desinstalar"], env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertFalse(os.path.lexists(comando))
+            self.assertFalse(os.path.exists(os.path.join(casa, ".local", "share", "galo")))
+            with open(os.path.join(casa, ".bashrc")) as f:
+                self.assertEqual(f.read(), "alias ll='ls -l'\n")   # o .bashrc volta a ser o que era
 
     @unittest.skipUnless(shutil.which("dpkg-deb"), "dpkg-deb não está disponível")
     def test_deb(self):
