@@ -1,0 +1,17 @@
+{
+  "fib": 9785540,
+  "arvores": 35371406,
+  "fannkuch": 72088754,
+  "nbody": 63201168,
+  "espectral": 85371111,
+  "mandelbrot": 87907150,
+  "crivo": 96204016,
+  "knucleotide": 147531923,
+  "pidigits": 13551006,
+  "regex": 33716799,
+  "json": 21609812,
+  "palavras": 72708843,
+  "ordenar": 56813568,
+  "partida": 450376,
+  "_rustc": "1.100.1"
+}

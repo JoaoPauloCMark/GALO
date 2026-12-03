@@ -1,5 +1,6 @@
 //! Comando `galo` (versão nativa): compilador, máquina virtual, REPL e servidor de linguagem.
 
+mod alocador;
 mod bytecode;
 mod cli;
 mod coletor;
@@ -37,6 +38,9 @@ fn ajustar_alocador() {
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 fn ajustar_alocador() {}
 
+#[global_allocator]
+static ALOCADOR: alocador::Alocador = alocador::Alocador;
+
 fn main() {
     ajustar_alocador();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -44,7 +48,10 @@ fn main() {
     // listas dentro de listas) e o analisador recursivo nunca esgotam a pilha do sistema.
     let codigo = std::thread::Builder::new()
         .stack_size(512 * 1024 * 1024)
-        .spawn(move || cli::main(args))
+        .spawn(move || {
+            alocador::ativar_nesta_thread();
+            cli::main(args)
+        })
         .expect("não foi possível iniciar a GALO")
         .join()
         .unwrap_or(70);

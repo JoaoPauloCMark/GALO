@@ -213,9 +213,11 @@ def preparar_versao(tag):
     """Monta a GALO de uma tag: devolve (versão, data, implementação, compilar(f, d), rodar(d), env)."""
     pasta = os.path.join(CONSTRUCAO, "versoes", tag)
     if not os.path.isdir(pasta):
+        r = subprocess.run(["git", "-C", RAIZ, "archive", tag], capture_output=True)
+        if r.returncode != 0:
+            raise SystemExit(f"git archive {tag} falhou (a tag existe neste repositório?): {r.stderr.decode(errors='replace').strip()}")
         os.makedirs(pasta)
-        arquivo = subprocess.run(["git", "-C", RAIZ, "archive", tag], capture_output=True, check=True).stdout
-        subprocess.run(["tar", "-x", "-C", pasta], input=arquivo, check=True)
+        subprocess.run(["tar", "-x", "-C", pasta], input=r.stdout, check=True)
     data = git("log", "-1", "--format=%ad", "--date=short", f"{tag}^{{commit}}")
     with open(os.path.join(pasta, "galo", "__init__.py"), encoding="utf-8") as f:
         versao = re.search(r'__version__ = "([^"]+)"', f.read()).group(1)

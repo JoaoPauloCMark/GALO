@@ -73,7 +73,7 @@ pub fn para_estrutura(v: &Valor, caminho: &str, vistos: &mut Vec<usize>) -> Res<
             let r = (|| -> Res<J> {
                 match v {
                     Valor::Lista(l) => {
-                        let itens = l.itens.borrow().clone();
+                        let itens = l.itens.borrow().to_vec();
                         let mut out = Vec::with_capacity(itens.len());
                         for (i, x) in itens.iter().enumerate() {
                             out.push(para_estrutura(x, &format!("{}[{}]", caminho, i + 1), vistos)?);
@@ -198,10 +198,146 @@ fn escrever(j: &J, ind: Option<i64>, nivel: usize, out: &mut String) {
 /// json.dumps(para_python(valor), ensure_ascii=False, indent=..., separators=...).
 pub fn codificar(v: &Valor, ind: Option<i64>) -> Res<String> {
     let mut vistos = Vec::new();
-    let j = para_estrutura(v, "valor", &mut vistos)?;
     let mut out = String::new();
-    escrever(&j, ind, 0, &mut out);
+    escrever_valor(v, &Caminho::Raiz, &mut vistos, ind, 0, &mut out)?;
     Ok(out)
+}
+
+/// Onde está o valor sendo convertido, para as mensagens de erro (`valor[3]["nome"]`): o texto
+/// só é montado se houver erro.
+enum Caminho<'a> {
+    Raiz,
+    Indice(&'a Caminho<'a>, usize),
+    Chave(&'a Caminho<'a>, &'a str),
+    Campo(&'a Caminho<'a>, &'a str),
+}
+
+impl Caminho<'_> {
+    fn texto(&self) -> String {
+        match self {
+            Caminho::Raiz => "valor".to_string(),
+            Caminho::Indice(p, i) => format!("{}[{}]", p.texto(), i + 1),
+            Caminho::Chave(p, k) => format!("{}[{}]", p.texto(), py_repr_str(k)),
+            Caminho::Campo(p, c) => format!("{}.{}", p.texto(), c),
+        }
+    }
+}
+
+fn recuo(ind: Option<i64>, nivel: usize, out: &mut String) {
+    if let Some(n) = ind {
+        out.push('\n');
+        for _ in 0..n.max(0) as usize * nivel {
+            out.push(' ');
+        }
+    }
+}
+
+/// Escreve o JSON de `v` direto em `out` (o mesmo texto de `para_estrutura` + `escrever`, sem a
+/// estrutura intermediária). Mapas com chaves que não são textos (que podem coincidir depois de
+/// convertidas: `1` e `"1"`) passam pelo caminho antigo, que junta as repetidas.
+fn escrever_valor(v: &Valor, caminho: &Caminho, vistos: &mut Vec<usize>, ind: Option<i64>, nivel: usize, out: &mut String) -> Res<()> {
+    if vistos.len() > crate::valores::PROFUNDIDADE_MAXIMA {
+        return Err(crate::valores::falha_recursao());
+    }
+    match v {
+        Valor::Nulo => out.push_str("null"),
+        Valor::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Valor::Int(i) => crate::vm::escrever_inteiro(out, *i),
+        Valor::Texto(t) => escapar_json(&t.s, out),
+        Valor::Dec(x) if !x.is_nan() && !x.is_infinite() => out.push_str(&crate::num::repr_decimal(*x)),
+        Valor::Lista(_) | Valor::Mapa(_) | Valor::Registro(_) => {
+            let id = match v {
+                Valor::Lista(l) => Rc::as_ptr(l) as usize,
+                Valor::Mapa(m) => Rc::as_ptr(m) as usize,
+                Valor::Registro(r) => Rc::as_ptr(r) as usize,
+                _ => 0,
+            };
+            if let Valor::Mapa(m) = v {
+                if !m.m.borrow().iter().all(|(k, _)| matches!(k, Valor::Texto(_))) {
+                    let j = para_estrutura(v, &caminho.texto(), vistos)?;
+                    escrever(&j, ind, nivel, out);
+                    return Ok(());
+                }
+            }
+            if vistos.contains(&id) {
+                return Err(erro("G323", format!("{} contém a si mesmo e não pode ser convertido em JSON.", caminho.texto())));
+            }
+            vistos.push(id);
+            // a conversão não executa código GALO: nada muda os itens enquanto são lidos
+            let r = (|| -> Res<()> {
+                match v {
+                    Valor::Lista(l) => {
+                        let itens = l.itens.borrow();
+                        if itens.is_empty() {
+                            out.push_str("[]");
+                            return Ok(());
+                        }
+                        out.push('[');
+                        for (i, x) in itens.iter().enumerate() {
+                            if i > 0 {
+                                out.push(',');
+                            }
+                            recuo(ind, nivel + 1, out);
+                            escrever_valor(x, &Caminho::Indice(caminho, i), vistos, ind, nivel + 1, out)?;
+                        }
+                        recuo(ind, nivel, out);
+                        out.push(']');
+                    }
+                    Valor::Mapa(_) | Valor::Registro(_) => {
+                        let sep = match ind {
+                            Some(n) if n != 0 => ": ",
+                            _ => ":",
+                        };
+                        let mut primeiro = true;
+                        let mut par = |k: &str, x: &Valor, c: &Caminho, out: &mut String, vistos: &mut Vec<usize>| -> Res<()> {
+                            out.push(if primeiro { '{' } else { ',' });
+                            primeiro = false;
+                            recuo(ind, nivel + 1, out);
+                            escapar_json(k, out);
+                            out.push_str(sep);
+                            escrever_valor(x, c, vistos, ind, nivel + 1, out)
+                        };
+                        match v {
+                            Valor::Mapa(m) => {
+                                let mm = m.m.borrow();
+                                for (k, x) in mm.iter() {
+                                    let k = match k {
+                                        Valor::Texto(t) => t.s.as_str(),
+                                        _ => unreachable!(),
+                                    };
+                                    par(k, x, &Caminho::Chave(caminho, k), out, vistos)?;
+                                }
+                            }
+                            Valor::Registro(r) => {
+                                let valores = r.valores.borrow();
+                                for (campo, x) in r.tipo.fields.iter().zip(valores.iter()) {
+                                    par(campo, x, &Caminho::Campo(caminho, campo), out, vistos)?;
+                                }
+                            }
+                            _ => unreachable!(),
+                        }
+                        if primeiro {
+                            out.push_str("{}");
+                        } else {
+                            recuo(ind, nivel, out);
+                            out.push('}');
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+                Ok(())
+            })();
+            vistos.pop();
+            r?
+        }
+        // os demais casos (inteiros grandes, decimais infinitos, funções...) e as mensagens de
+        // erro ficam com o caminho antigo
+        _ => {
+            let j = para_estrutura(v, &caminho.texto(), vistos)?;
+            escrever(&j, ind, nivel, out);
+        }
+    }
+    Ok(())
 }
 
 /// json.dumps de um objeto simples {texto: valor} com separadores padrão (", ", ": ").
@@ -471,7 +607,7 @@ impl<'a> Leitor<'a> {
                     Err(Err(e)) => return Err(e),
                 };
                 let t = Texto::novo(k);
-                m.por_chave(Chave::Texto(t.clone()), Valor::Texto(t), v);
+                m.por_valida(Valor::Texto(t), v);
                 i = self.ws(f);
                 if i < n && self.s[i] == b'}' {
                     break;

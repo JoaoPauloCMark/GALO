@@ -188,7 +188,7 @@ impl Vm {
 
     fn quadro_de_modulo(&self, code: &Rc<Codigo>, globais: &Rc<Globais>, inicio: usize) -> Quadro {
         let lig = self.ligacao(code, globais);
-        let func = Rc::new(Closure { code: code.clone(), cells: vazio_cells(), globals: globais.clone(), lig });
+        let func = Rc::new(Closure { code: code.clone(), cells: vazio_cells(), globals: globais.clone(), lig, gc: Rastro::novo() });
         Quadro { func, pc: 0, base: inicio, inicio }
     }
 
@@ -604,6 +604,35 @@ impl Vm {
                 op::EQ => x == y,
                 _ => x != y,
             }),
+            // x == nulo / x != nulo (o mesmo resultado de `equals`: só nulo é igual a nulo)
+            (_, Valor::Nulo) if o == op::EQ || o == op::NE => Some(matches!(a, Valor::Nulo) == (o == op::EQ)),
+            _ => None,
+        }
+    }
+
+    /// a + b, a - b, a * b entre dois inteiros (sem estourar) ou dois decimais (resultado finito): o
+    /// mesmo resultado das instruções ADD/SUB/MUL; None para o resto, que segue pelo caminho geral.
+    #[inline(always)]
+    fn arit_rapida(o: u32, a: &Valor, b: &Valor) -> Option<Valor> {
+        match (a, b) {
+            (Valor::Int(x), Valor::Int(y)) => match o {
+                op::ADD => x.checked_add(*y),
+                op::SUB => x.checked_sub(*y),
+                _ => x.checked_mul(*y),
+            }
+            .map(Valor::Int),
+            (Valor::Dec(x), Valor::Dec(y)) => {
+                let r = match o {
+                    op::ADD => x + y,
+                    op::SUB => x - y,
+                    _ => x * y,
+                };
+                if r.is_finite() {
+                    Some(Valor::Dec(r))
+                } else {
+                    None
+                }
+            }
             _ => None,
         }
     }
@@ -612,33 +641,106 @@ impl Vm {
     fn rodar(&mut self, stop: usize) -> Res<Valor> {
         let mut fi: usize;
         let mut base: usize;
-        let mut pc: usize;
         let mut code: &Codigo;
-        let mut ins: &[u32];
+        // instrução atual (ponteiro) e começo do código do quadro (para saltos e para salvar o pc)
+        let mut ip: *const u32;
+        let mut ins0: *const u32;
         let mut lig: &Ligacao;
         let mut cells: &[Rc<Celula>];
+        // Topo (sp) e base (pb) da pilha de operandos em variáveis locais: o compilador os mantém em
+        // registradores, em vez de ler e gravar o tamanho do Vec na memória a cada instrução (o que
+        // encadeava cada instrução na anterior). `self.pilha.len()` só é atualizado (sinc!) antes de
+        // qualquer código fora deste laço que use a pilha (funções internas, novos quadros, erros);
+        // depois dele, sp e pb são relidos (recarga!), porque o Vec pode ter crescido e mudado de lugar.
+        let mut sp: usize = self.pilha.len();
+        let mut pb: *mut Valor = self.pilha.as_mut_ptr();
+        // posição (em u32) da instrução atual no código do quadro
+        macro_rules! pc {
+            () => {
+                ip.offset_from(ins0) as usize
+            };
+        }
+        macro_rules! sinc {
+            () => {
+                self.pilha.set_len(sp)
+            };
+        }
+        macro_rules! recarga {
+            () => {{
+                sp = self.pilha.len();
+                pb = self.pilha.as_mut_ptr();
+            }};
+        }
+        macro_rules! pop {
+            () => {{
+                sp -= 1;
+                std::ptr::read(pb.add(sp))
+            }};
+        }
+        macro_rules! topo {
+            () => {
+                &mut *pb.add(sp - 1)
+            };
+        }
+        macro_rules! push {
+            ($v:expr) => {{
+                let v = $v;
+                std::ptr::write(pb.add(sp), v);
+                sp += 1;
+            }};
+        }
+        macro_rules! em {
+            ($i:expr) => {
+                &mut *pb.add($i)
+            };
+        }
+        // remove da pilha tudo a partir de `inicio` (os valores triviais não precisam ser liberados)
+        macro_rules! encolher {
+            ($inicio:expr) => {{
+                let inicio = $inicio;
+                while sp > inicio {
+                    sp -= 1;
+                    let v = &mut *pb.add(sp);
+                    if !v.trivial() {
+                        std::ptr::drop_in_place(v);
+                    }
+                }
+            }};
+        }
 
         macro_rules! carregar {
             () => {{
                 fi = self.frames.len() - 1;
                 let q = &self.frames[fi];
                 base = q.base;
-                pc = q.pc;
                 // SAFETY: o quadro guarda o Rc<Closure>; ele só é removido depois de carregar
                 // o quadro seguinte.
                 #[allow(unused_unsafe)]
                 let f: &Closure = unsafe { solto(&*q.func) };
                 code = &f.code;
-                ins = code.rapido();
+                ins0 = code.rapido().as_ptr();
+                #[allow(unused_unsafe)]
+                {
+                    ip = unsafe { ins0.add(q.pc) };
+                }
                 lig = &f.lig;
                 cells = &f.cells;
                 match code.profundidade() {
                     Some(p) => {
-                        if self.pilha.capacity() - self.pilha.len() < p + 2 {
+                        if self.pilha.capacity() - sp < p + 2 {
+                            #[allow(unused_unsafe)]
+                            unsafe {
+                                sinc!();
+                            }
                             self.pilha.reserve(p + 64);
+                            recarga!();
                         }
                     }
                     None => {
+                        #[allow(unused_unsafe)]
+                        unsafe {
+                            sinc!();
+                        }
                         return Err(Falha::Interna(format!(
                             "bytecode inválido na função '{}': a pilha de operandos fica inconsistente",
                             code.name
@@ -668,7 +770,11 @@ impl Vm {
                 match $e {
                     Ok(v) => v,
                     Err(f) => {
-                        self.frames[fi].pc = pc;
+                        self.frames[fi].pc = pc!();
+                        #[allow(unused_unsafe)]
+                        unsafe {
+                            sinc!();
+                        }
                         return Err(f);
                     }
                 }
@@ -676,14 +782,18 @@ impl Vm {
         }
         macro_rules! erro {
             ($e:expr) => {{
-                self.frames[fi].pc = pc;
+                self.frames[fi].pc = pc!();
+                #[allow(unused_unsafe)]
+                unsafe {
+                    sinc!();
+                }
                 return Err($e);
             }};
         }
         macro_rules! aritmetica {
             ($checked:ident, $sym:tt, $lento:path) => {{
-                let l = self.pilha.len();
-                let p = self.pilha.as_mut_ptr();
+                let l = sp;
+                let p = pb;
                 let a = &mut *p.add(l - 2);
                 let b = &*p.add(l - 1);
                 let rapido = match (&*a, b) {
@@ -699,16 +809,24 @@ impl Vm {
                     _ => None,
                 };
                 match rapido {
-                    // os dois operandos são triviais: basta sobrescrever
+                    // os dois operandos são triviais: basta sobrescrever (ou, se a próxima instrução
+                    // grava numa variável, gravar direto nela)
                     Some(r) => {
-                        self.pilha.set_len(l - 1);
-                        std::ptr::write(a, r);
+                        if *ip == op::STORE_LOCAL {
+                            sp = l - 2;
+                            let destino = *ip.add(1) as usize;
+                            ip = ip.add(2);
+                            atribuir(em!(base + destino), r);
+                        } else {
+                            sp = l - 1;
+                            std::ptr::write(a, r);
+                        }
                     }
                     None => {
-                        let b = self.pop();
-                        let a = self.topo();
+                        let b = pop!();
+                        let a = topo!();
                         let r = t!($lento(a, &b));
-                        *self.topo() = r;
+                        atribuir(topo!(), r);
                     }
                 }
             }};
@@ -716,34 +834,118 @@ impl Vm {
 
         loop { unsafe {
             // SAFETY: a análise de profundidade garante que todo pc alcançável está no código.
-            let o = *ins.get_unchecked(pc);
-            let arg = *ins.get_unchecked(pc + 1) as usize;
-            pc += 2;
+            let o = *ip;
+            let arg = *ip.add(1) as usize;
+            ip = ip.add(2);
             match o {
                 // ---- sequências fundidas (Codigo::rapido); sem o caminho rápido, fazem só o
                 // LOAD_LOCAL da primeira instrução e o resto segue pelas instruções originais
                 op::Q_SOMA_LOCAL => {
                     // a += c / a -= c com inteiros
                     if let (Valor::Int(x), Const::V(Valor::Int(c))) =
-                        (&*self.em(base + arg), code.consts.get_unchecked(*ins.get_unchecked(pc + 1) as usize))
+                        (&*em!(base + arg), code.consts.get_unchecked(*ip.add(1) as usize))
                     {
-                        let r = if *ins.get_unchecked(pc + 2) == op::ADD { x.checked_add(*c) } else { x.checked_sub(*c) };
+                        let r = if *ip.add(2) == op::ADD { x.checked_add(*c) } else { x.checked_sub(*c) };
                         if let Some(r) = r {
-                            *self.em(base + arg) = Valor::Int(r);
-                            pc += 6;
+                            // o valor antigo era um inteiro: nada a liberar
+                            std::ptr::write(em!(base + arg), Valor::Int(r));
+                            ip = ip.add(6);
                             continue;
                         }
                     }
-                    let v = self.em(base + arg).copia();
-                    self.empilhar(v);
+                    let v = em!(base + arg).copia();
+                    push!(v);
+                }
+                op::Q_SOMA_LOCAIS => {
+                    // a += b / a -= b / a *= b com inteiros ou decimais
+                    let r = Self::arit_rapida(*ip.add(2), &*pb.add(base + arg), &*pb.add(base + *ip.add(1) as usize));
+                    if let Some(r) = r {
+                        atribuir(em!(base + arg), r);
+                        ip = ip.add(6);
+                        continue;
+                    }
+                    let v = em!(base + arg).copia();
+                    push!(v);
+                }
+                op::Q_ARIT_LOCAIS | op::Q_ARIT_CONST => {
+                    // a + b / a + k (e -, *); se a próxima instrução grava numa variável, o resultado
+                    // vai direto para ela
+                    let b: &Valor = if o == op::Q_ARIT_LOCAIS {
+                        &*pb.add(base + *ip.add(1) as usize)
+                    } else {
+                        match code.consts.get_unchecked(*ip.add(1) as usize) {
+                            Const::V(v) => v,
+                            _ => &Valor::Nulo,
+                        }
+                    };
+                    if let Some(r) = Self::arit_rapida(*ip.add(2), &*pb.add(base + arg), b) {
+                        // (o código sempre termina em RETURN: depois da conta há outra instrução)
+                        if *ip.add(4) == op::STORE_LOCAL {
+                            let destino = *ip.add(5) as usize;
+                            atribuir(em!(base + destino), r);
+                            ip = ip.add(6);
+                        } else {
+                            push!(r);
+                            ip = ip.add(4);
+                        }
+                        continue;
+                    }
+                    // x = x + y (e -, *) com x inteiro grande que só esta variável segura: a conta é
+                    // feita no lugar, sem alocar outro número (y não pode ser o próprio x)
+                    if *ip.add(4) == op::STORE_LOCAL
+                        && *ip.add(5) as usize == arg
+                        && !(o == op::Q_ARIT_LOCAIS && *ip.add(1) as usize == arg)
+                    {
+                        if let Valor::Grande(g) = em!(base + arg) {
+                            if let Some(gm) = Rc::get_mut(g) {
+                                let feito = match (*ip.add(2), b) {
+                                    (op::ADD, Valor::Int(y)) => {
+                                        *gm += *y;
+                                        true
+                                    }
+                                    (op::ADD, Valor::Grande(y)) => {
+                                        *gm += &**y;
+                                        true
+                                    }
+                                    (op::SUB, Valor::Int(y)) => {
+                                        *gm -= *y;
+                                        true
+                                    }
+                                    (op::SUB, Valor::Grande(y)) => {
+                                        *gm -= &**y;
+                                        true
+                                    }
+                                    (op::MUL, Valor::Int(y)) => {
+                                        *gm *= *y;
+                                        true
+                                    }
+                                    (op::MUL, Valor::Grande(y)) => {
+                                        *gm *= &**y;
+                                        true
+                                    }
+                                    _ => false,
+                                };
+                                if feito {
+                                    // como em `Valor::de_bigint`: o que cabe em 64 bits volta a ser Int
+                                    if let Some(i) = num_traits::ToPrimitive::to_i64(&*gm) {
+                                        *em!(base + arg) = Valor::Int(i);
+                                    }
+                                    ip = ip.add(6);
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    let v = em!(base + arg).copia();
+                    push!(v);
                 }
                 op::Q_INDICE_LOCAIS | op::Q_INDICE_CONST => {
                     // lista[i] (i local ou constante), sem copiar a referência da lista
-                    let p = self.pilha.as_ptr();
+                    let p = pb;
                     let indice: &Valor = if o == op::Q_INDICE_LOCAIS {
-                        &*p.add(base + *ins.get_unchecked(pc + 1) as usize)
+                        &*p.add(base + *ip.add(1) as usize)
                     } else {
-                        match code.consts.get_unchecked(*ins.get_unchecked(pc + 1) as usize) {
+                        match code.consts.get_unchecked(*ip.add(1) as usize) {
                             Const::V(v) => v,
                             _ => &Valor::Nulo,
                         }
@@ -752,7 +954,19 @@ impl Vm {
                         (Valor::Lista(l), Valor::Int(k)) => {
                             let itens = l.itens.borrow();
                             if *k > 0 && (*k as usize) <= itens.len() {
-                                Some(itens[*k as usize - 1].copia())
+                                let x = &itens[*k as usize - 1];
+                                // `se lista[i] == nulo` (ou !=): compara no lugar e desvia, sem
+                                // copiar o item para a pilha
+                                if *ip.add(4) == op::CONST
+                                    && *ip.add(8) == op::JUMP_IF_FALSE
+                                    && (*ip.add(6) == op::EQ || *ip.add(6) == op::NE)
+                                    && matches!(code.consts.get_unchecked(*ip.add(5) as usize), Const::V(Valor::Nulo))
+                                {
+                                    let r = matches!(x, Valor::Nulo) == (*ip.add(6) == op::EQ);
+                                    ip = if r { ip.add(10) } else { ins0.add(*ip.add(9) as usize) };
+                                    continue;
+                                }
+                                Some(x.copia())
                             } else {
                                 None
                             }
@@ -760,39 +974,39 @@ impl Vm {
                         _ => None,
                     };
                     if let Some(v) = item {
-                        pc += 4;
-                        self.empilhar(v);
+                        ip = ip.add(4);
+                        push!(v);
                         continue;
                     }
-                    let v = self.em(base + arg).copia();
-                    self.empilhar(v);
+                    let v = em!(base + arg).copia();
+                    push!(v);
                 }
                 op::Q_COMPARA_LOCAIS | op::Q_COMPARA_CONST => {
                     // a < b (ou <=, >, >=, ==, !=) seguido do desvio do se/enquanto
-                    let p = self.pilha.as_ptr();
+                    let p = pb;
                     let a = &*p.add(base + arg);
                     let b: &Valor = if o == op::Q_COMPARA_LOCAIS {
-                        &*p.add(base + *ins.get_unchecked(pc + 1) as usize)
+                        &*p.add(base + *ip.add(1) as usize)
                     } else {
-                        match code.consts.get_unchecked(*ins.get_unchecked(pc + 1) as usize) {
+                        match code.consts.get_unchecked(*ip.add(1) as usize) {
                             Const::V(v) => v,
                             _ => &Valor::Nulo,
                         }
                     };
-                    if let Some(r) = Self::comparar_rapido(*ins.get_unchecked(pc + 2), a, b) {
-                        pc = if r { pc + 6 } else { *ins.get_unchecked(pc + 5) as usize };
+                    if let Some(r) = Self::comparar_rapido(*ip.add(2), a, b) {
+                        ip = if r { ip.add(6) } else { ins0.add(*ip.add(5) as usize) };
                         continue;
                     }
-                    let v = self.em(base + arg).copia();
-                    self.empilhar(v);
+                    let v = em!(base + arg).copia();
+                    push!(v);
                 }
                 op::LOAD_LOCAL => {
                     // fusão com o GET_FIELD seguinte (`variável.campo` de um registro cujo tipo já
                     // está no cache da instrução): empilha só o valor do campo, sem copiar o registro
-                    if *ins.get_unchecked(pc) == op::GET_FIELD {
-                        let campo = match &*self.em(base + arg) {
+                    if *ip == op::GET_FIELD {
+                        let campo = match &*em!(base + arg) {
                             Valor::Registro(r) => {
-                                let (id, i) = code.cache_campo(pc / 2).get();
+                                let (id, i) = code.cache_campo(pc!() / 2).get();
                                 if id == r.tipo.id && i & CACHE_METODO == 0 {
                                     r.valores.borrow().get(i as usize).map(|v| v.copia())
                                 } else {
@@ -802,49 +1016,49 @@ impl Vm {
                             _ => None,
                         };
                         if let Some(v) = campo {
-                            pc += 2;
-                            self.empilhar(v);
+                            ip = ip.add(2);
+                            push!(v);
                             continue;
                         }
                     }
-                    let v = self.em(base + arg).copia();
-                    self.empilhar(v);
+                    let v = em!(base + arg).copia();
+                    push!(v);
                 }
                 op::CONST => match code.consts.get_unchecked(arg) {
-                    Const::V(v) => self.empilhar(v.copia()),
+                    Const::V(v) => push!(v.copia()),
                     _ => erro!(Falha::Interna("constante inválida".into())),
                 },
                 op::STORE_LOCAL => {
-                    let v = self.pop();
-                    atribuir(self.em(base + arg), v);
+                    let v = pop!();
+                    atribuir(em!(base + arg), v);
                 }
                 op::LOAD_GLOBAL => {
                     let v = lig.globais.ler(*lig.slots.get_unchecked(arg));
                     if let Valor::SemValor = v {
                         match &lig.internas[arg] {
-                            Some(b) => self.empilhar(b.clone()),
+                            Some(b) => push!(b.clone()),
                             None => erro!(Self::undefined_global(&code.names[arg])),
                         }
                     } else {
-                        self.empilhar(v);
+                        push!(v);
                     }
                 }
-                op::JUMP_IF_FALSE => match self.pop() {
-                    Valor::Bool(false) => pc = arg,
+                op::JUMP_IF_FALSE => match pop!() {
+                    Valor::Bool(false) => ip = ins0.add(arg),
                     Valor::Bool(true) => {}
                     v => {
                         t!(ops::require_bool(&v, "A condição"));
                     }
                 },
                 op::JUMP => {
-                    if arg < pc {
+                    if arg < pc!() {
                         conferir!();
                     }
-                    pc = arg;
+                    ip = ins0.add(arg);
                 }
                 op::FOR_ITER => {
                     // caminhos rápidos: faixa de inteiros e lista, com o STORE_LOCAL seguinte embutido
-                    if let Valor::Iter(it) = self.topo() {
+                    if let Valor::Iter(it) = topo!() {
                         let proximo = match &mut **it {
                             Iterador::Faixa { atual, fim, passo, acabou } => {
                                 if !*acabou && (if *passo > 0 { *atual <= *fim } else { *atual >= *fim }) {
@@ -868,17 +1082,17 @@ impl Vm {
                             _ => None,
                         };
                         if let Some(v) = proximo {
-                            if *ins.get_unchecked(pc) == op::STORE_LOCAL {
-                                let local = *ins.get_unchecked(pc + 1) as usize;
-                                pc += 2;
-                                atribuir(self.em(base + local), v);
+                            if *ip == op::STORE_LOCAL {
+                                let local = *ip.add(1) as usize;
+                                ip = ip.add(2);
+                                atribuir(em!(base + local), v);
                             } else {
-                                self.empilhar(v);
+                                push!(v);
                             }
                             continue;
                         }
                     }
-                    let r = match self.topo() {
+                    let r = match topo!() {
                         Valor::Iter(it) => match &mut **it {
                             Iterador::Faixa { atual, fim, passo, acabou } => {
                                 if !*acabou && (if *passo > 0 { *atual <= *fim } else { *atual >= *fim }) {
@@ -898,10 +1112,10 @@ impl Vm {
                         _ => erro!(Falha::Interna("FOR_ITER sem iterador".into())),
                     };
                     match r {
-                        Proximo::Um(v) => self.empilhar(v),
+                        Proximo::Um(v) => push!(v),
                         Proximo::Fim => {
-                            self.pop();
-                            pc = arg;
+                            pop!();
+                            ip = ins0.add(arg);
                         }
                         Proximo::Dois(..) => erro!(Falha::Interna("FOR_ITER com pares".into())),
                     }
@@ -911,15 +1125,15 @@ impl Vm {
                     if !lig.globais.eh_definida(slot) {
                         erro!(Self::undefined_global(&code.names[arg]));
                     }
-                    let v = self.pop();
+                    let v = pop!();
                     lig.globais.gravar(slot, v);
                 }
                 op::ADD => aritmetica!(checked_add, +, ops::op_add),
                 op::SUB => aritmetica!(checked_sub, -, ops::op_sub),
                 op::MUL => aritmetica!(checked_mul, *, ops::op_mul),
                 op::LT | op::LE | op::GT | op::GE => {
-                    let l = self.pilha.len();
-                    let p = self.pilha.as_mut_ptr();
+                    let l = sp;
+                    let p = pb;
                     let rapido = match (&*p.add(l - 2), &*p.add(l - 1)) {
                         (Valor::Int(x), Valor::Int(y)) => Some(match o {
                             op::LT => x < y,
@@ -937,17 +1151,17 @@ impl Vm {
                     };
                     if let Some(r) = rapido {
                         // comparação seguida de desvio (se/enquanto): sem empilhar o booleano
-                        if *ins.get_unchecked(pc) == op::JUMP_IF_FALSE {
-                            self.pilha.set_len(l - 2);
-                            pc = if r { pc + 2 } else { *ins.get_unchecked(pc + 1) as usize };
+                        if *ip == op::JUMP_IF_FALSE {
+                            sp = l - 2;
+                            ip = if r { ip.add(2) } else { ins0.add(*ip.add(1) as usize) };
                             continue;
                         }
-                        self.pilha.set_len(l - 1);
+                        sp = l - 1;
                         std::ptr::write(p.add(l - 2), Valor::Bool(r));
                         continue;
                     }
-                    let b = self.pop();
-                    let a = self.topo();
+                    let b = pop!();
+                    let a = topo!();
                     let r = match (&*a, &b) {
                         _ => {
                             let a2 = a.clone();
@@ -959,11 +1173,11 @@ impl Vm {
                             })
                         }
                     };
-                    *self.topo() = Valor::Bool(r);
+                    atribuir(topo!(), Valor::Bool(r));
                 }
                 op::EQ | op::NE => {
-                    let b = self.pop();
-                    let a = self.topo();
+                    let b = pop!();
+                    let a = topo!();
                     let igual = match (&*a, &b) {
                         (Valor::Int(x), Valor::Int(y)) => x == y,
                         (Valor::Texto(x), Valor::Texto(y)) => x.s == y.s,
@@ -978,90 +1192,144 @@ impl Vm {
                     };
                     let r = if o == op::EQ { igual } else { !igual };
                     descartar(b);
-                    if *ins.get_unchecked(pc) == op::JUMP_IF_FALSE {
-                        descartar(self.pop());
-                        pc = if r { pc + 2 } else { *ins.get_unchecked(pc + 1) as usize };
+                    if *ip == op::JUMP_IF_FALSE {
+                        descartar(pop!());
+                        ip = if r { ip.add(2) } else { ins0.add(*ip.add(1) as usize) };
                         continue;
                     }
-                    *self.topo() = Valor::Bool(r);
+                    atribuir(topo!(), Valor::Bool(r));
                 }
                 op::CALL => {
-                    let fnpos = self.pilha.len() - arg - 1;
+                    let fnpos = sp - arg - 1;
                     let mut n = arg;
                     // métodos ligados e tipos de registro viram a Closure que será executada
-                    loop {
-                        match &self.pilha[fnpos] {
+                    while !matches!(&*pb.add(fnpos), Valor::Funcao(_) | Valor::Nativa(_)) {
+                        match &*pb.add(fnpos) {
                             Valor::Metodo(m) => {
                                 let (rec, fun) = (m.receptor.clone(), m.funcao.clone());
-                                self.pilha[fnpos] = fun;
+                                *pb.add(fnpos) = fun;
+                                sinc!();
                                 self.pilha.insert(fnpos + 1, rec);
+                                recarga!();
                                 n += 1;
                             }
                             Valor::Tipo(ti) => {
                                 let ctor = ti.ctor.clone();
-                                self.pilha[fnpos] = ctor;
+                                *pb.add(fnpos) = ctor;
                             }
                             _ => break,
                         }
                     }
-                    match self.em(fnpos) {
-                        Valor::Funcao(c) => {
-                            let c = c.clone();
-                            self.frames.get_unchecked_mut(fi).pc = pc;
-                            // caminho rápido: número certo de argumentos, tipos já corretos
-                            let co = &c.code;
-                            if n == co.params.len() && self.frames.len() < self.max_frames && {
-                                !co.typed()
-                                    || co.param_types.iter().enumerate().all(|(i, spec)| match spec {
+                    match em!(fnpos) {
+                        Valor::Funcao(_) => {
+                            // a função passa da pilha para o quadro, sem mexer na contagem de
+                            // referências (o lugar dela fica com nulo e recebe o resultado no fim)
+                            let c = match std::ptr::read(pb.add(fnpos)) {
+                                Valor::Funcao(c) => c,
+                                _ => std::hint::unreachable_unchecked(),
+                            };
+                            std::ptr::write(pb.add(fnpos), Valor::Nulo);
+                            self.frames.get_unchecked_mut(fi).pc = pc!();
+                            // caminho rápido: número certo de argumentos, tipos já corretos, bytecode
+                            // válido (o estado do quadro novo vem direto da função)
+                            let f: &Closure = solto(&*c);
+                            let e = f.code.entrada();
+                            if n == e.nparams
+                                && e.espaco.is_some()
+                                && self.frames.len() < self.max_frames
+                                && (!e.typed
+                                    || f.code.param_types.iter().enumerate().all(|(i, spec)| match spec {
                                         None => true,
-                                        Some(sp) => aceita(sp, &*self.pilha.as_ptr().add(fnpos + 1 + i)),
-                                    })
-                            } {
-                                for _ in n..co.nlocals {
-                                    self.pilha.push(Valor::Nulo);
+                                        Some(esp) => aceita(esp, &*pb.add(fnpos + 1 + i)),
+                                    }))
+                            {
+                                // um teste só garante o espaço das variáveis extras e dos operandos
+                                let espaco = e.espaco.unwrap_unchecked();
+                                if self.pilha.capacity() - sp < espaco {
+                                    sinc!();
+                                    self.pilha.reserve(espaco + 64);
+                                    recarga!();
                                 }
-                                self.frames.push(Quadro { func: c, pc: 0, base: fnpos + 1, inicio: fnpos });
-                                carregar!();
+                                // as variáveis locais além dos parâmetros começam nulas
+                                for _ in 0..e.extras {
+                                    push!(Valor::Nulo);
+                                }
+                                // campo a campo, direto no vetor (montar o Quadro antes e copiá-lo
+                                // inteiro fazia o processador esperar as gravações; ver ler_valor)
+                                let nq = self.frames.len();
+                                if nq == self.frames.capacity() {
+                                    self.frames.reserve(1);
+                                }
+                                let q = self.frames.as_mut_ptr().add(nq);
+                                std::ptr::addr_of_mut!((*q).func).write(c);
+                                std::ptr::addr_of_mut!((*q).pc).write(0);
+                                std::ptr::addr_of_mut!((*q).base).write(fnpos + 1);
+                                std::ptr::addr_of_mut!((*q).inicio).write(fnpos);
+                                self.frames.set_len(nq + 1);
+                                fi += 1;
+                                base = fnpos + 1;
+                                code = &f.code;
+                                ins0 = e.ins.as_ptr();
+                                ip = ins0;
+                                lig = &f.lig;
+                                cells = &f.cells;
                                 conferir!();
                                 continue;
                             }
+                            sinc!();
                             if let Err(e) = self.new_frame(c, fnpos, n) {
                                 self.pilha.truncate(fnpos);
                                 return Err(e);
                             }
+                            recarga!();
                             carregar!();
+                        }
+                        Valor::Nativa(nat) if nat.pura.is_some() && n >= nat.min_args && nat.max_args.map_or(true, |m| n <= m) => {
+                            // função interna pura (não chama código GALO nem mexe na pilha): os
+                            // argumentos ficam onde estão, e a função é chamada direto
+                            let f = nat.pura.unwrap_unchecked();
+                            self.frames.get_unchecked_mut(fi).pc = pc!();
+                            sinc!();
+                            let r = f(self, std::slice::from_raw_parts(pb.add(fnpos + 1), n));
+                            debug_assert_eq!(self.pilha.len(), sp, "função interna marcada como pura mexeu na pilha");
+                            encolher!(fnpos);
+                            let r = t!(r);
+                            push!(r);
                         }
                         Valor::Nativa(_) => {
                             // tira a função e os argumentos da pilha movendo os bytes (sem clonar a
                             // função nem passar pelo Drain): a pilha acaba em fnpos
-                            let l = self.pilha.len();
+                            let l = sp;
                             let k = l - fnpos - 1;
                             let mut args = self.args_livres.pop().unwrap_or_default();
                             args.reserve(k);
-                            let p = self.pilha.as_mut_ptr();
+                            let p = pb;
                             let nat = match p.add(fnpos).read() {
                                 Valor::Nativa(x) => x,
                                 _ => std::hint::unreachable_unchecked(),
                             };
                             std::ptr::copy_nonoverlapping(p.add(fnpos + 1), args.as_mut_ptr(), k);
                             args.set_len(k);
-                            self.pilha.set_len(fnpos);
-                            self.frames.get_unchecked_mut(fi).pc = pc;
+                            sp = fnpos;
+                            self.frames.get_unchecked_mut(fi).pc = pc!();
+                            // a função interna pode chamar código GALO, que usa a mesma pilha
+                            sinc!();
                             let r = if n < nat.min_args || nat.max_args.map_or(false, |m| n > m) {
                                 check_native_arity(&nat, n).map(|()| Valor::Nulo)
                             } else {
                                 (nat.fun)(self, &args)
                             };
+                            recarga!();
                             args.clear();
                             if args.capacity() <= 64 && self.args_livres.len() < 64 {
                                 self.args_livres.push(args);
                             }
                             let r = t!(r);
-                            self.empilhar(r);
+                            push!(r);
                         }
                         f => {
                             let f = f.clone();
-                            self.pilha.truncate(fnpos);
+                            encolher!(fnpos);
                             erro!(falha_s(
                                 "G306",
                                 format!("Tentou chamar {} como se fosse uma função.", artigo_de(&f)),
@@ -1072,7 +1340,7 @@ impl Vm {
                     conferir!();
                 }
                 op::RETURN => {
-                    let mut v = self.pop();
+                    let mut v = pop!();
                     if let Some(rt) = &code.return_type {
                         let b = bit_de(&v);
                         if !(b != 0 && rt.mascara & b != 0) {
@@ -1103,24 +1371,39 @@ impl Vm {
                             }
                         }
                     }
-                    let f = self.frames.pop().unwrap();
+                    // campo a campo (ver o push do quadro em CALL)
+                    let nq = self.frames.len() - 1;
+                    let q = self.frames.as_ptr().add(nq);
+                    let f_func: Rc<Closure> = std::ptr::read(std::ptr::addr_of!((*q).func));
+                    let f_inicio: usize = (*q).inicio;
+                    self.frames.set_len(nq);
                     if let Some(t) = self.tratadores.last() {
                         // `retorne` dentro de um `tente`: o bloco deixa de valer
                         if t.quadro >= fi {
                             self.cortar_quadros(fi);
                         }
                     }
-                    self.encolher(f.inicio);
+                    encolher!(f_inicio + 1);
+                    // embaixo dos argumentos está o lugar da função chamada (nulo, se ela passou
+                    // para o quadro): o resultado fica nele
+                    sp = f_inicio;
+                    {
+                        let lugar = &mut *pb.add(sp);
+                        if !lugar.trivial() {
+                            std::ptr::drop_in_place(lugar);
+                        }
+                    }
                     if self.frames.len() == stop {
+                        sinc!();
                         return Ok(v);
                     }
-                    self.empilhar(v);
+                    push!(v);
                     carregar!();
-                    drop(f);
+                    drop(f_func);
                 }
                 op::INDEX => {
-                    let i = self.pop();
-                    let o = self.topo();
+                    let i = pop!();
+                    let o = topo!();
                     let rapido = match (&*o, &i) {
                         (Valor::Lista(l), Valor::Int(k)) => {
                             let itens = l.itens.borrow();
@@ -1130,24 +1413,28 @@ impl Vm {
                                 None
                             }
                         }
+                        // mapa[chave] existente (chave ausente ou inválida: o caminho geral dá o erro)
+                        (Valor::Mapa(m), k) => m.m.borrow().obter_ref(k).map(|v| v.copia()),
                         _ => None,
                     };
                     if let Some(v) = rapido {
-                        // caminho rápido: só a referência da lista e um inteiro saem da pilha
-                        if let Valor::Lista(l) = std::mem::replace(self.topo(), v) {
-                            drop(l);
+                        // caminho rápido: só a referência da coleção e o índice saem da pilha
+                        match std::mem::replace(topo!(), v) {
+                            Valor::Lista(l) => drop(l),
+                            Valor::Mapa(m) => drop(m),
+                            outro => drop(outro),
                         }
-                        std::mem::forget(i);
+                        descartar(i);
                         continue;
                     }
                     let o2 = o.clone();
                     let r = t!(ops::index_get(&o2, &i));
-                    *self.topo() = r;
+                    atribuir(topo!(), r);
                 }
                 op::STORE_INDEX => {
-                    let v = self.pop();
-                    let i = self.pop();
-                    let obj = self.pop();
+                    let v = pop!();
+                    let i = pop!();
+                    let obj = pop!();
                     if let (Valor::Lista(l), Valor::Int(k)) = (&obj, &i) {
                         let k = *k;
                         l.recebe(&v);
@@ -1164,17 +1451,24 @@ impl Vm {
                             continue;
                         }
                     }
+                    if let Valor::Mapa(m) = &obj {
+                        // mapa[chave] = valor, sem copiar a chave
+                        let r = m.por(i, v);
+                        drop(obj);
+                        t!(r);
+                        continue;
+                    }
                     t!(ops::index_set(&obj, &i, v));
                 }
                 op::LOAD_CELL => {
-                    let v = match &self.pilha[base + arg] {
+                    let v = match &*pb.add(base + arg) {
                         Valor::Celula(c) => c.valor.borrow().clone(),
                         _ => erro!(Falha::Interna("LOAD_CELL sem célula".into())),
                     };
                     if let Valor::SemValor = v {
                         erro!(falha("G318", format!("'{}' foi usada antes de receber um valor.", code.local_names[arg])));
                     }
-                    self.empilhar(v);
+                    push!(v);
                 }
                 op::LOAD_FREE => {
                     let v = cells[arg].valor.borrow().clone();
@@ -1185,11 +1479,11 @@ impl Vm {
                             "A função foi chamada antes de a variável ser definida.",
                         ));
                     }
-                    self.empilhar(v);
+                    push!(v);
                 }
                 op::STORE_CELL => {
-                    let v = self.pop();
-                    match &self.pilha[base + arg] {
+                    let v = pop!();
+                    match &*pb.add(base + arg) {
                         Valor::Celula(c) => {
                             let antigo = std::mem::replace(&mut *c.valor.borrow_mut(), v);
                             drop(antigo);
@@ -1198,51 +1492,51 @@ impl Vm {
                     }
                 }
                 op::STORE_FREE => {
-                    let v = self.pop();
+                    let v = pop!();
                     let antigo = std::mem::replace(&mut *cells[arg].valor.borrow_mut(), v);
                     drop(antigo);
                 }
                 op::FOR_ITER2 => {
-                    let r = match self.topo() {
+                    let r = match topo!() {
                         Valor::Iter(it) => t!(ops::proximo(it)),
                         _ => erro!(Falha::Interna("FOR_ITER2 sem iterador".into())),
                     };
                     match r {
                         Proximo::Dois(a, b) => {
-                            self.empilhar(a);
-                            self.empilhar(b);
+                            push!(a);
+                            push!(b);
                         }
                         Proximo::Fim => {
-                            self.pop();
-                            pc = arg;
+                            pop!();
+                            ip = ins0.add(arg);
                         }
                         Proximo::Um(_) => erro!(Falha::Interna("FOR_ITER2 sem pares".into())),
                     }
                 }
                 op::POP => {
-                    descartar(self.pop());
+                    descartar(pop!());
                 }
                 op::DUP => {
-                    let v = self.topo().clone();
-                    self.empilhar(v);
+                    let v = topo!().clone();
+                    push!(v);
                 }
                 op::DEFINE_GLOBAL => {
-                    let v = self.pop();
+                    let v = pop!();
                     let slot = lig.slots[arg];
                     lig.globais.gravar(slot, v);
                     lig.globais.nomes.borrow_mut()[slot] = code.names[arg].clone();
                 }
                 op::MAKE_CELL => {
-                    self.pilha[base + arg] = Valor::Celula(nova_celula(Valor::SemValor));
+                    *pb.add(base + arg) = Valor::Celula(nova_celula(Valor::SemValor));
                 }
                 op::BOX_LOCAL => {
-                    let v = std::mem::replace(&mut self.pilha[base + arg], Valor::Nulo);
-                    self.pilha[base + arg] = Valor::Celula(nova_celula(v));
+                    let v = std::mem::replace(&mut *pb.add(base + arg), Valor::Nulo);
+                    *pb.add(base + arg) = Valor::Celula(nova_celula(v));
                 }
                 op::DIV => {
                     const EXATO: u64 = 1 << 53;
-                    let l = self.pilha.len();
-                    let p = self.pilha.as_mut_ptr();
+                    let l = sp;
+                    let p = pb;
                     let rapido = match (&*p.add(l - 2), &*p.add(l - 1)) {
                         (Valor::Dec(x), Valor::Dec(y)) if *y != 0.0 => Some(*x / *y),
                         (Valor::Int(x), Valor::Int(y)) if *y != 0 && x.unsigned_abs() <= EXATO && y.unsigned_abs() <= EXATO => {
@@ -1254,83 +1548,83 @@ impl Vm {
                     };
                     if let Some(r) = rapido {
                         if r.is_finite() {
-                            self.pilha.set_len(l - 1);
+                            sp = l - 1;
                             std::ptr::write(p.add(l - 2), Valor::Dec(r));
                             continue;
                         }
                     }
-                    let b = self.pop();
-                    let a = self.topo();
+                    let b = pop!();
+                    let a = topo!();
                     let r = t!(ops::op_div(a, &b));
-                    *self.topo() = r;
+                    atribuir(topo!(), r);
                 }
                 op::IDIV => {
-                    let l = self.pilha.len();
-                    let p = self.pilha.as_mut_ptr();
+                    let l = sp;
+                    let p = pb;
                     if let (Valor::Int(x), Valor::Int(y)) = (&*p.add(l - 2), &*p.add(l - 1)) {
                         if *y != 0 {
                             if let Some(r) = crate::num::piso_div_i64(*x, *y) {
-                                self.pilha.set_len(l - 1);
+                                sp = l - 1;
                                 std::ptr::write(p.add(l - 2), Valor::Int(r));
                                 continue;
                             }
                         }
                     }
-                    let b = self.pop();
-                    let a = self.topo();
+                    let b = pop!();
+                    let a = topo!();
                     let r = t!(ops::op_idiv(a, &b));
-                    *self.topo() = r;
+                    atribuir(topo!(), r);
                 }
                 op::MOD => {
-                    let b = self.pop();
-                    let a = self.topo();
+                    let b = pop!();
+                    let a = topo!();
                     let r = match (&*a, &b) {
                         (Valor::Int(x), Valor::Int(y)) if *y > 0 => Valor::Int(x.rem_euclid(*y)),
                         _ => t!(ops::op_mod(a, &b)),
                     };
-                    *self.topo() = r;
+                    atribuir(topo!(), r);
                 }
                 op::POW => {
-                    let b = self.pop();
-                    let a = self.topo();
+                    let b = pop!();
+                    let a = topo!();
                     let r = t!(ops::op_pow(a, &b));
-                    *self.topo() = r;
+                    atribuir(topo!(), r);
                 }
                 op::NEG => {
-                    let a = self.topo();
+                    let a = topo!();
                     let r = t!(ops::op_neg(a));
-                    *self.topo() = r;
+                    atribuir(topo!(), r);
                 }
                 op::POS => {
-                    let a = self.topo();
+                    let a = topo!();
                     let r = t!(ops::op_pos(a));
-                    *self.topo() = r;
+                    atribuir(topo!(), r);
                 }
                 op::NOT => {
-                    let a = self.topo();
+                    let a = topo!();
                     let r = t!(ops::op_not(a));
-                    *self.topo() = r;
+                    atribuir(topo!(), r);
                 }
                 op::IN => {
-                    let b = self.pop();
-                    let a = self.topo().clone();
+                    let b = pop!();
+                    let a = topo!().clone();
                     let r = t!(ops::op_in(&a, &b));
-                    *self.topo() = Valor::Bool(r);
+                    atribuir(topo!(), Valor::Bool(r));
                 }
-                op::JUMP_IF_FALSE_KEEP => match &*self.topo() {
-                    Valor::Bool(false) => pc = arg,
+                op::JUMP_IF_FALSE_KEEP => match &*topo!() {
+                    Valor::Bool(false) => ip = ins0.add(arg),
                     Valor::Bool(true) => {
-                        self.pop();
+                        pop!();
                     }
                     v => {
                         let v = v.clone();
                         t!(ops::require_bool(&v, "Cada lado do operador 'e'"));
                     }
                 },
-                op::JUMP_IF_TRUE_KEEP => match &*self.topo() {
-                    Valor::Bool(true) => pc = arg,
+                op::JUMP_IF_TRUE_KEEP => match &*topo!() {
+                    Valor::Bool(true) => ip = ins0.add(arg),
                     Valor::Bool(false) => {
-                        self.pop();
+                        pop!();
                     }
                     v => {
                         let v = v.clone();
@@ -1338,7 +1632,7 @@ impl Vm {
                     }
                 },
                 op::CHECK_BOOL => {
-                    let v = &*self.topo();
+                    let v = &*topo!();
                     if !matches!(v, Valor::Bool(_)) {
                         let v = v.clone();
                         let nome = if arg == 2 { "ou" } else { "e" };
@@ -1347,29 +1641,31 @@ impl Vm {
                 }
                 op::BUILD_LIST => {
                     // move os `arg` valores do topo da pilha para a lista nova (sem o Drain)
-                    let inicio = self.pilha.len() - arg;
+                    let inicio = sp - arg;
                     let mut itens: Vec<Valor> = Vec::with_capacity(arg);
-                    std::ptr::copy_nonoverlapping(self.pilha.as_ptr().add(inicio), itens.as_mut_ptr(), arg);
+                    std::ptr::copy_nonoverlapping(pb.add(inicio), itens.as_mut_ptr(), arg);
                     itens.set_len(arg);
-                    self.pilha.set_len(inicio);
-                    self.empilhar(Valor::lista(itens));
+                    sp = inicio;
+                    push!(Valor::lista(itens));
                 }
                 op::BUILD_MAP => {
-                    let inicio = self.pilha.len() - 2 * arg;
+                    let inicio = sp - 2 * arg;
+                    sinc!();
                     let itens: Vec<Valor> = self.pilha.drain(inicio..).collect();
+                    recarga!();
                     let mut m = MapaInterno::default();
                     let mut it = itens.into_iter();
                     while let (Some(k), Some(v)) = (it.next(), it.next()) {
-                        let c = t!(chave_valida(&k));
-                        m.por_chave(c, k, v);
+                        t!(validar_chave(&k));
+                        m.por_valida(k, v);
                     }
-                    self.empilhar(Valor::mapa(m));
+                    push!(Valor::mapa(m));
                 }
                 op::BUILD_STRING => {
-                    let inicio = self.pilha.len() - arg;
+                    let inicio = sp - arg;
                     let mut s = String::new();
-                    for i in inicio..self.pilha.len() {
-                        match &self.pilha[i] {
+                    for i in inicio..sp {
+                        match &*pb.add(i) {
                             Valor::Texto(tx) => s.push_str(&tx.s),
                             Valor::Int(n) => escrever_inteiro(&mut s, *n),
                             v => {
@@ -1378,15 +1674,15 @@ impl Vm {
                             }
                         }
                     }
-                    self.pilha.truncate(inicio);
-                    self.empilhar(Valor::texto(s));
+                    encolher!(inicio);
+                    push!(Valor::texto(s));
                 }
                 op::GET_FIELD => {
                     // caminho rápido: o mesmo tipo de registro (ou o mesmo módulo) da última vez
                     // nesta instrução; o cache guarda a posição do campo, do método ou da global
-                    let cel = code.cache_campo(pc / 2 - 1);
+                    let cel = code.cache_campo(pc!() / 2 - 1);
                     let (id, i) = cel.get();
-                    let rapido = match &*self.topo() {
+                    let rapido = match &*topo!() {
                         Valor::Registro(r) if id == r.tipo.id => {
                             if i & CACHE_METODO == 0 {
                                 r.valores.borrow().get(i as usize).map(|v| v.copia())
@@ -1405,10 +1701,10 @@ impl Vm {
                         _ => None,
                     };
                     if let Some(v) = rapido {
-                        *self.topo() = v;
+                        atribuir(topo!(), v);
                         continue;
                     }
-                    let obj = self.pop();
+                    let obj = pop!();
                     let chave = code.keys()[arg].as_str();
                     let r = match &obj {
                         Valor::Registro(r) => {
@@ -1419,7 +1715,12 @@ impl Vm {
                                 cel.set((r.tipo.id, CACHE_METODO | mi as u32));
                                 metodo_de(r, &r.tipo.methods[mi].1)
                             } else {
-                                t!(self.field_get_k(&obj, &code.names[arg], chave))
+                                t!({
+                                sinc!();
+                                let r = self.field_get_k(&obj, &code.names[arg], chave);
+                                recarga!();
+                                r
+                            })
                             }
                         }
                         Valor::Modulo(m) => {
@@ -1429,15 +1730,20 @@ impl Vm {
                             }
                             v
                         }
-                        _ => t!(self.field_get_k(&obj, &code.names[arg], chave)),
+                        _ => t!({
+                                sinc!();
+                                let r = self.field_get_k(&obj, &code.names[arg], chave);
+                                recarga!();
+                                r
+                            }),
                     };
-                    self.empilhar(r);
+                    push!(r);
                 }
                 op::SET_FIELD => {
-                    let v = self.pop();
-                    let obj = self.pop();
+                    let v = pop!();
+                    let obj = pop!();
                     if let Valor::Registro(r) = &obj {
-                        let cel = code.cache_campo(pc / 2 - 1);
+                        let cel = code.cache_campo(pc!() / 2 - 1);
                         let (id, i) = cel.get();
                         let i = if id == r.tipo.id {
                             Some(i as usize)
@@ -1472,7 +1778,12 @@ impl Vm {
                             }
                         }
                     }
-                    t!(self.field_set_k(&obj, &code.names[arg], code.keys()[arg].as_str(), v));
+                    t!({
+                        sinc!();
+                        let r = self.field_set_k(&obj, &code.names[arg], code.keys()[arg].as_str(), v);
+                        recarga!();
+                        r
+                    });
                 }
                 op::MAKE_FUNCTION => {
                     let fco = match &code.consts[arg] {
@@ -1482,7 +1793,7 @@ impl Vm {
                     let mut novas = Vec::with_capacity(fco.free_sources.len());
                     for &(kind, i) in &fco.free_sources {
                         if kind == 0 {
-                            match &self.pilha[base + i] {
+                            match &*pb.add(base + i) {
                                 Valor::Celula(c) => novas.push(c.clone()),
                                 _ => erro!(Falha::Interna("captura de variável sem célula".into())),
                             }
@@ -1492,18 +1803,22 @@ impl Vm {
                     }
                     let globais = lig.globais.clone();
                     let l = self.ligacao(&fco, &globais);
-                    let c = Rc::new(Closure { code: fco, cells: Rc::from(novas), globals: globais, lig: l });
-                    crate::coletor::rastrear_funcao(&c);
-                    self.empilhar(Valor::Funcao(c));
+                    // sem variáveis capturadas a função não aponta para nenhum contêiner
+                    let rastrear = !novas.is_empty();
+                    let c = Rc::new(Closure { code: fco, cells: Rc::from(novas), globals: globais, lig: l, gc: Rastro::novo() });
+                    if rastrear {
+                        crate::coletor::rastrear_funcao(&c);
+                    }
+                    push!(Valor::Funcao(c));
                 }
                 op::PRINT => {
-                    let inicio = self.pilha.len() - arg;
+                    let inicio = sp - arg;
                     let mut s = String::new();
-                    for i in inicio..self.pilha.len() {
+                    for i in inicio..sp {
                         if i > inicio {
                             s.push(' ');
                         }
-                        match &self.pilha[i] {
+                        match &*pb.add(i) {
                             Valor::Texto(tx) => s.push_str(&tx.s),
                             v => {
                                 let d = t!(display(v));
@@ -1512,35 +1827,35 @@ impl Vm {
                         }
                     }
                     s.push('\n');
-                    self.pilha.truncate(inicio);
+                    encolher!(inicio);
                     self.write(&s);
                 }
                 op::PRINT_REPL => {
-                    let v = self.pop();
+                    let v = pop!();
                     if !matches!(v, Valor::Nulo) {
                         let s = t!(repr_value(&v));
                         self.write(&(s + "\n"));
                     }
                 }
                 op::ITER_PREPARE => {
-                    let v = self.pop();
+                    let v = pop!();
                     let it = t!(ops::make_iter(&v, arg == 1));
-                    self.empilhar(it);
+                    push!(it);
                 }
                 op::RANGE_PREPARE => {
-                    let passo = if arg != 0 { Some(self.pop()) } else { None };
-                    let fim = self.pop();
-                    let ini = self.pop();
+                    let passo = if arg != 0 { Some(pop!()) } else { None };
+                    let fim = pop!();
+                    let ini = pop!();
                     let it = t!(ops::make_range(&ini, &fim, passo.as_ref()));
-                    self.empilhar(it);
+                    push!(it);
                 }
                 op::REPEAT_PREPARE => {
-                    let n = self.pop();
+                    let n = pop!();
                     let it = t!(ops::make_repeat(&n));
-                    self.empilhar(it);
+                    push!(it);
                 }
                 op::SETUP_TRY => {
-                    let h = self.pilha.len();
+                    let h = sp;
                     self.tratadores.push(Tratador { quadro: fi, alvo: arg, altura: h });
                 }
                 op::POP_TRY => {
@@ -1551,7 +1866,8 @@ impl Vm {
                     }
                 }
                 op::RAISE => {
-                    let v = self.pop();
+                    let v = pop!();
+                    sinc!();
                     let e = t!(self.user_error(v));
                     erro!(e);
                 }
@@ -1560,9 +1876,9 @@ impl Vm {
                         Const::Tipo(tc) => tc.clone(),
                         _ => erro!(Falha::Interna("CHECK_TYPE inválido".into())),
                     };
-                    let v = self.topo().clone();
+                    let v = topo!().clone();
                     match coerce(v.clone(), &tc.spec) {
-                        Some(c) => *self.topo() = c,
+                        Some(c) => atribuir(topo!(), c),
                         None => {
                             let label = crate::nomes::primeira_maiuscula(&tc.label);
                             erro!(falha(
@@ -1573,12 +1889,12 @@ impl Vm {
                     }
                 }
                 op::ARG_MISSING => {
-                    let r = match &self.pilha[base + arg] {
+                    let r = match &*pb.add(base + arg) {
                         Valor::SemValor => true,
                         Valor::Celula(c) => matches!(*c.valor.borrow(), Valor::SemValor),
                         _ => false,
                     };
-                    self.empilhar(Valor::Bool(r));
+                    push!(Valor::Bool(r));
                 }
                 op::CALL_KW => {
                     let info = match &code.consts[arg] {
@@ -1586,9 +1902,11 @@ impl Vm {
                         _ => erro!(Falha::Interna("CALL_KW inválido".into())),
                     };
                     let total = info.npos + info.names.len();
-                    let fnpos = self.pilha.len() - total - 1;
+                    let fnpos = sp - total - 1;
+                    sinc!();
                     let mut valores: Vec<Valor> = self.pilha.drain(fnpos + 1..).collect();
-                    let mut f = self.pop();
+                    recarga!();
+                    let mut f = pop!();
                     let nomeados = valores.split_off(info.npos);
                     let mut posicionais = valores;
                     loop {
@@ -1612,25 +1930,29 @@ impl Vm {
                     };
                     let args = t!(bind_kwargs(&c, posicionais, &info.names, nomeados));
                     let n = args.len();
+                    sinc!();
                     self.pilha.push(Valor::Nulo);
                     self.pilha.extend(args);
-                    self.frames[fi].pc = pc;
+                    self.frames[fi].pc = pc!();
                     if let Err(e) = self.new_frame(c, fnpos, n) {
                         self.pilha.truncate(fnpos);
                         return Err(e);
                     }
+                    recarga!();
                     carregar!();
                 }
                 op::NEW_RECORD => {
-                    let inicio = self.pilha.len() - arg;
+                    let inicio = sp - arg;
+                    sinc!();
                     let valores: Vec<Valor> = self.pilha.drain(inicio..).collect();
-                    let tipo = match self.pop() {
+                    recarga!();
+                    let tipo = match pop!() {
                         Valor::Tipo(t) => t,
                         _ => erro!(Falha::Interna("NEW_RECORD sem tipo".into())),
                     };
-                    let r = Rc::new(Registro { tipo, valores: RefCell::new(valores) });
+                    let r = Rc::new(Registro { tipo, valores: RefCell::new(valores), gc: Rastro::novo() });
                     crate::coletor::rastrear_registro(&r);
-                    self.empilhar(Valor::Registro(r));
+                    push!(Valor::Registro(r));
                 }
                 op::MAKE_RECORD_TYPE => {
                     let info = match &code.consts[arg] {
@@ -1638,9 +1960,11 @@ impl Vm {
                         _ => erro!(Falha::Interna("MAKE_RECORD_TYPE inválido".into())),
                     };
                     let k = info.methods.len();
-                    let inicio = self.pilha.len() - k;
+                    let inicio = sp - k;
+                    sinc!();
                     let metodos: Vec<Valor> = self.pilha.drain(inicio..).collect();
-                    let ctor = self.pop();
+                    recarga!();
+                    let ctor = pop!();
                     let mut methods: Vec<(String, Valor)> = Vec::new();
                     for (nome, m) in info.methods.iter().zip(metodos) {
                         let chave = canonico(nome);
@@ -1663,14 +1987,18 @@ impl Vm {
                         campos_canon: info.fields.iter().map(|f| canonico(f)).collect(),
                         ctor,
                         methods,
+                        gc: Rastro::novo(),
                     });
                     crate::coletor::rastrear_tipo(&t);
-                    self.empilhar(Valor::Tipo(t));
+                    push!(Valor::Tipo(t));
                 }
                 op::IMPORT_MODULE => {
-                    self.frames[fi].pc = pc;
+                    self.frames[fi].pc = pc!();
+                    // a importação roda o código do módulo, que usa a mesma pilha
+                    sinc!();
                     let m = t!(self.import_module(arg));
-                    self.empilhar(m);
+                    recarga!();
+                    push!(m);
                 }
                 op::NOP => {}
                 _ => erro!(Falha::Interna(format!("instrução desconhecida: {}", o))),
@@ -1816,7 +2144,7 @@ impl Vm {
 
 /// Última posição de campo vista nesta instrução (conferida pelo nome antes de ser usada).
 /// Acrescenta os dígitos de `n` a `s` (o mesmo que `write!(s, "{}", n)`, sem a formatação genérica).
-fn escrever_inteiro(s: &mut String, n: i64) {
+pub fn escrever_inteiro(s: &mut String, n: i64) {
     let mut buf = [0u8; 20];
     let mut i = buf.len();
     let mut m = n.unsigned_abs();
@@ -1836,7 +2164,7 @@ fn escrever_inteiro(s: &mut String, n: i64) {
 }
 
 pub fn nova_celula(v: Valor) -> Rc<Celula> {
-    let c = Rc::new(Celula { valor: RefCell::new(v) });
+    let c = Rc::new(Celula { valor: RefCell::new(v), gc: Rastro::novo() });
     crate::coletor::rastrear_celula(&c);
     c
 }
@@ -1918,7 +2246,7 @@ fn record_field_error(r: &Registro, name: &str) -> Falha {
 
 /// Método ligado: a função do registro que já sabe quem é `eu`.
 fn metodo_de(r: &Rc<Registro>, f: &Valor) -> Valor {
-    let mt = Rc::new(Metodo { receptor: Valor::Registro(r.clone()), funcao: f.clone() });
+    let mt = Rc::new(Metodo { receptor: Valor::Registro(r.clone()), funcao: f.clone(), gc: Rastro::novo() });
     crate::coletor::rastrear_metodo(&mt);
     Valor::Metodo(mt)
 }

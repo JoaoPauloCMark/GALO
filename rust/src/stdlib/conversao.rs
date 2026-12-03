@@ -13,7 +13,11 @@ pub fn registrar(r: &mut Registro) {
 }
 
 fn texto(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
-    Ok(Valor::texto(display(&a[0])?))
+    match &a[0] {
+        Valor::Texto(_) => Ok(a[0].clone()),
+        Valor::Int(i) => Ok(Valor::Texto(Texto::de_inteiro(*i))),
+        v => Ok(Valor::texto(display(v)?)),
+    }
 }
 
 fn inteiro(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {

@@ -553,13 +553,23 @@ class TestColetorNativo(unittest.TestCase):
         env = dict(os.environ)
         if not coletar:
             env["GALO_COLETOR_LIMIAR"] = "1000000000"  # a coleta nunca chega a rodar
-        p = subprocess.Popen([GALO_RUST, "executar", programa], env=env, stdout=subprocess.PIPE)
-        saida = p.stdout.read()
-        p.stdout.close()
-        _, status, uso = os.wait4(p.pid, 0)
-        p.returncode = os.waitstatus_to_exitcode(status)  # o Popen não viu o wait4
-        self.assertEqual((p.returncode, saida.strip()), (0, b"ok"))
-        return uso.ru_maxrss  # KiB no Linux, bytes no macOS: só comparamos entre si
+        # O pico de memória que o sistema informa para um processo inclui o que ele herdou de quem
+        # o criou (o processo de testes, que depois de centenas de testes passa de 100 MiB e
+        # esconderia a diferença). Um Python recém-iniciado, pequeno, cria a GALO e informa o pico.
+        medidor = (
+            "import os, subprocess, sys\n"
+            "p = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE)\n"
+            "saida = p.stdout.read()\n"
+            "p.stdout.close()\n"
+            "_, status, uso = os.wait4(p.pid, 0)\n"
+            "p.returncode = os.waitstatus_to_exitcode(status)\n"
+            "print(os.waitstatus_to_exitcode(status), saida.strip().decode(), uso.ru_maxrss)\n"
+        )
+        r = subprocess.run([sys.executable, "-c", medidor, GALO_RUST, "executar", programa], env=env,
+                           capture_output=True, text=True)
+        codigo, saida, pico = r.stdout.split()
+        self.assertEqual((codigo, saida), ("0", "ok"))
+        return int(pico)  # KiB no Linux, bytes no macOS: só comparamos entre si
 
     def test_ciclos_sao_recolhidos(self):
         with tempfile.TemporaryDirectory() as pasta:

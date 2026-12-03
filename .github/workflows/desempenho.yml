@@ -1,0 +1,51 @@
+# Guarda de desempenho: compila a GALO nativa e conta, com o callgrind, as instruções executadas
+# em versões pequenas dos benchmarks (benchmarks/guarda.py). Falha se algum teste piorar mais que
+# a tolerância em relação a benchmarks/guarda_base.json. A contagem é a mesma a cada execução,
+# então funciona numa máquina compartilhada, onde o tempo de relógio varia muito.
+#
+# Depois de uma mudança que melhora (ou piora de propósito) os números, regrave a base:
+#   python3 benchmarks/guarda.py --atualizar
+name: Desempenho
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "rust/**"
+      - "benchmarks/**"
+      - ".github/workflows/desempenho.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "benchmarks/**"
+      - ".github/workflows/desempenho.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desempenho-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guarda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Valgrind
+        timeout-minutes: 10
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y valgrind
+      - name: Rust (a versão com que a base foi gravada)
+        run: |
+          versao=$(python3 -c "import json; print(json.load(open('benchmarks/guarda_base.json'))['_rustc'])")
+          rustup toolchain install "$versao" --profile minimal
+          rustup default "$versao"
+      - name: Compilar
+        working-directory: rust
+        run: cargo build --release
+      - name: Contar instruções
+        run: python3 benchmarks/guarda.py

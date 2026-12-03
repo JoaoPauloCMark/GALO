@@ -108,7 +108,7 @@ fn objeto_resposta(r: Resposta) -> Valor {
         let mut m = MapaInterno::default();
         for (k, v) in &r3.cabecalhos {
             let t = Texto::de(k);
-            m.por_chave(Chave::Texto(t.clone()), Valor::Texto(t), Valor::texto(v.clone()));
+            m.por_valida(Valor::Texto(t), Valor::texto(v.clone()));
         }
         Ok(Valor::mapa(m))
     });
@@ -356,7 +356,7 @@ fn mapa_de_pares(pares: &[(String, String)]) -> Valor {
     let mut m = MapaInterno::default();
     for (k, v) in pares {
         let t = Texto::de(k);
-        m.por_chave(Chave::Texto(t.clone()), Valor::Texto(t), Valor::texto(v.clone()));
+        m.por_valida(Valor::Texto(t), Valor::texto(v.clone()));
     }
     Valor::mapa(m)
 }
@@ -655,7 +655,7 @@ fn despachar_interno(vm: &mut Vm, o: &Rc<Objeto>, p: &Pedido) -> Res<Resposta> {
             Valor::texto(valor.clone())
         };
         let t = Texto::de(nome);
-        parametros.por_chave(Chave::Texto(t.clone()), Valor::Texto(t), v);
+        parametros.por_valida(Valor::Texto(t), v);
     }
     let pedido = montar_pedido(&metodo, &caminho, &consulta, &p.cabecalhos, &p.corpo, Valor::mapa(parametros));
     let antes = com_servidor(o, |s| s.antes.clone());

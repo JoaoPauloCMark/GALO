@@ -259,6 +259,16 @@ class CodeGen:
                 self.expr(t.obj)
                 self.expr(t.index)
                 self.expr(st.value)
+            elif isinstance(t.obj, A.Nome) and isinstance(t.index, A.Nome):
+                # nomes simples: ler cada um de novo dá o mesmo valor (as duas leituras vêm antes
+                # do valor da direita, como com as temporárias)
+                self.expr(t.obj)
+                self.expr(t.index)
+                self.expr(t.obj)
+                self.expr(t.index)
+                fb.emit(Op.INDEX, 0, t)
+                self.expr(st.value)
+                fb.emit(binop, 0, st)
             else:
                 a, b = fb.temp(), fb.temp()
                 self.expr(t.obj)
@@ -278,6 +288,13 @@ class CodeGen:
             if binop is None:
                 self.expr(t.obj)
                 self.expr(st.value)
+            elif isinstance(t.obj, A.Nome):
+                # nome simples: lido duas vezes, antes do valor da direita (como com a temporária)
+                self.expr(t.obj)
+                self.expr(t.obj)
+                fb.emit(Op.GET_FIELD, name, t)
+                self.expr(st.value)
+                fb.emit(binop, 0, st)
             else:
                 a = fb.temp()
                 self.expr(t.obj)

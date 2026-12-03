@@ -598,6 +598,17 @@ impl CodeGen {
                         self.expr(index);
                         self.expr(&st.value);
                     }
+                    Some(b) if matches!(obj.k, ExprK::Nome(_)) && matches!(index.k, ExprK::Nome(_)) => {
+                        // nomes simples: ler cada um de novo dá o mesmo valor (as duas leituras vêm
+                        // antes do valor da direita, como com as temporárias)
+                        self.expr(obj);
+                        self.expr(index);
+                        self.expr(obj);
+                        self.expr(index);
+                        self.fb().emit(op::INDEX, 0, pos_de(t.line, t.col));
+                        self.expr(&st.value);
+                        self.fb().emit(b, 0, Some(sp));
+                    }
                     Some(b) => {
                         let a = self.fb().temp();
                         let bb = self.fb().temp();
@@ -622,6 +633,14 @@ impl CodeGen {
                     None => {
                         self.expr(&c.obj);
                         self.expr(&st.value);
+                    }
+                    Some(b) if matches!(c.obj.k, ExprK::Nome(_)) => {
+                        // nome simples: lido duas vezes, antes do valor da direita (como com a temporária)
+                        self.expr(&c.obj);
+                        self.expr(&c.obj);
+                        self.fb().emit(op::GET_FIELD, name, pos_de(t.line, t.col));
+                        self.expr(&st.value);
+                        self.fb().emit(b, 0, Some(sp));
                     }
                     Some(b) => {
                         let a = self.fb().temp();

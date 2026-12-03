@@ -301,17 +301,33 @@ O executável `galo` reúne compilador, VM, biblioteca padrão, REPL e LSP. O co
 tradução direta do de referência (mesmos tokens, mesma AST, mesmas mensagens) e gera o mesmo
 `.galoc`. A VM difere só por dentro:
 
-* **Valores** de 16 bytes (`enum` do Rust). Inteiros de 64 bits e decimais não usam memória
-  própria; inteiros maiores passam para precisão arbitrária, como no Python. Textos, listas,
-  mapas e registros usam contagem de referências. Um **coletor de ciclos** (exclusão por
-  tentativa, como o do CPython) libera estruturas que apontam para si mesmas. Ele só acompanha
-  listas e mapas que guardam algum contêiner (lista, mapa, registro, função...): os que têm só
-  valores simples não podem formar ciclo, ficam fora do registro e são liberados na hora; entram
-  quando recebem um contêiner (`Lista::recebe`, `Mapa::recebe`).
+* **Valores** de 16 bytes (`enum` do Rust com `repr(C, u64)`: o tipo ocupa a primeira palavra de
+  8 bytes e o conteúdo a segunda). Inteiros de 64 bits e decimais não usam memória própria;
+  inteiros maiores passam para precisão arbitrária, como no Python. Textos, listas, mapas e
+  registros usam contagem de referências. O tipo em 8 bytes (e não em 1) importa para o
+  processador: um valor recém-gravado (o resultado de uma conta) é relido logo em seguida pela
+  próxima instrução, e o processador só repassa a gravação direto para a leitura quando os
+  tamanhos combinam; com o tipo num byte, a releitura esperava a gravação chegar à memória. Pelo
+  mesmo motivo o quadro de uma chamada é gravado e lido campo a campo.
+* **Coletor de ciclos** (exclusão por tentativa, geracional, como o do CPython): libera estruturas
+  que apontam para si mesmas. Só acompanha os contêineres que guardam algum contêiner (lista,
+  mapa, registro, função...): os que têm só valores simples não podem formar ciclo e ficam fora
+  do registro; entram quando recebem um contêiner (`Lista::recebe`, `Mapa::recebe`). O registro é
+  intrusivo: cada objeto guarda a sua posição nele (`Rastro`) e sai sozinho ao ser liberado, então
+  a memória de um objeto morto volta na hora para o alocador, e a coleta não precisa de tabela de
+  endereços. A coleta comum olha só os jovens (até 20 mil acompanhados vivos); os sobreviventes
+  viram velhos, que só são revistos quando dobram de número.
+* **Alocador próprio na thread da VM** (`alocador.rs`): blocos de até 4 KiB são arredondados para
+  16 classes de tamanho e saem de lâminas de 1 MiB, cortadas em sequência (como o pymalloc do
+  Python); blocos liberados vão para a lista da classe e são os primeiros reaproveitados. Um bloco
+  da VM liberado por outra thread (servidor web) vai para uma pilha de órfãos que a VM recolhe.
 * **Textos curtos sem alocação extra:** até 22 bytes ficam dentro do próprio `Texto` (`Cadeia`);
   um texto curto custa uma alocação só.
 * **Mapas pequenos sem tabela hash:** as entradas ficam em ordem de inserção; até 8 entradas a
-  busca percorre a lista (mais rápido que calcular o hash), e a partir da 9ª há um índice.
+  busca percorre a lista (mais rápido que calcular o hash), e a partir da 9ª há um índice do hash
+  da chave para a posição da entrada (as chaves ficam só nas entradas; a busca não copia a chave).
+  O hash de um texto é calculado uma vez e guardado no próprio texto, e os textos de um caractere
+  ASCII são compartilhados.
 * **`para cada` sem cópia:** o laço percorre um instantâneo da lista, como na referência, mas
   em vez de copiar a lista compartilha o vetor dela (`Itens`); só uma escrita na lista *durante*
   o laço faz a cópia.
@@ -332,9 +348,12 @@ tradução direta do de referência (mesmos tokens, mesma AST, mesmas mensagens)
   muda (o carregador recusa opcodes internos) e posições, erros e caches continuam valendo.
   `variável.campo` de registro também é feito de uma vez, sem copiar o registro.
 * **Caminhos rápidos:** aritmética e comparações entre inteiros e decimais sem chamadas;
-  comparação seguida de desvio (`se`, `enquanto`) numa só etapa; laço `para ... de ... até` que
-  grava a variável direto; campos de registro com cache por instrução, indexado pelo tipo do
-  registro; variáveis globais por posição.
+  comparação seguida de desvio (`se`, `enquanto`) numa só etapa, inclusive `lista[i] == nulo`;
+  laço `para ... de ... até` que grava a variável direto; campos de registro com cache por
+  instrução, indexado pelo tipo do registro; variáveis globais por posição; `x = x + y` (e `-`,
+  `*`) com inteiro grande feito no lugar quando a variável é a única dona do número. Na chamada, a
+  função passa da pilha para o quadro sem mexer na contagem de referências, e o que a VM precisa
+  ao entrar numa função (parâmetros, espaço de pilha, código acelerado) é calculado uma vez.
 * **Ctrl+C e coleta** são conferidos num único indicador, nos desvios para trás e nas chamadas.
 * **Servidor web:** uma *thread* por conexão (HTTP/1.1 com *keep-alive*) entrega os pedidos à
   *thread* da VM, que executa o código GALO de um pedido por vez. O aceite é bloqueante (acorda

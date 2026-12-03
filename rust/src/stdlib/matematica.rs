@@ -118,7 +118,7 @@ fn teto(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 fn valores_de(fname: &str, a: &[Valor]) -> Res<Vec<Valor>> {
     let vals: Vec<Valor> = if a.len() == 1 {
         match &a[0] {
-            Valor::Lista(l) => l.itens.borrow().clone(),
+            Valor::Lista(l) => l.itens.borrow().to_vec(),
             _ => a.to_vec(),
         }
     } else {
@@ -178,13 +178,13 @@ fn soma_python(a: &Valor, b: &Valor) -> Res<Valor> {
 
 fn soma(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("soma", 1, &a[0])?;
-    let itens = l.itens.borrow().clone();
+    let itens = l.itens.borrow().to_vec();
     somar_lista("soma", &itens)
 }
 
 fn media(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("média", 1, &a[0])?;
-    let itens = l.itens.borrow().clone();
+    let itens = l.itens.borrow().to_vec();
     if itens.is_empty() {
         return Err(erro("G322", "Não é possível calcular a média de uma lista vazia."));
     }

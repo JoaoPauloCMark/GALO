@@ -63,7 +63,7 @@ fn remover(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 
 fn remover_valor(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("remover_valor", 1, &a[0])?;
-    let itens = l.itens.borrow().clone();
+    let itens = l.itens.borrow().to_vec();
     for (i, x) in itens.iter().enumerate() {
         if equals(x, &a[1])? {
             let mut v = l.itens.borrow_mut();
@@ -151,7 +151,7 @@ pub fn ordenar_estavel<T: Clone>(v: &mut Vec<T>, lt: &dyn Fn(&T, &T) -> bool) {
 
 fn ordenar(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("ordenar", 1, &a[0])?;
-    let mut itens = l.itens.borrow().clone();
+    let mut itens = l.itens.borrow().to_vec();
     check_sortable("ordenar", &itens)?;
     ordenar_estavel(&mut itens, &menor);
     Ok(Valor::lista(itens))
@@ -160,7 +160,7 @@ fn ordenar(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 fn ordenar_por(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("ordenar_por", 1, &a[0])?;
     exige_funcao("ordenar_por", 2, &a[1])?;
-    let itens = l.itens.borrow().clone();
+    let itens = l.itens.borrow().to_vec();
     let mut chaves = Vec::with_capacity(itens.len());
     for x in &itens {
         chaves.push(vm.call_value(&a[1], vec![x.clone()])?);
@@ -173,7 +173,7 @@ fn ordenar_por(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 
 pub fn copia_rasa(v: &Valor) -> Valor {
     match v {
-        Valor::Lista(l) => Valor::lista(l.itens.borrow().clone()),
+        Valor::Lista(l) => Valor::lista(l.itens.borrow().to_vec()),
         Valor::Mapa(m) => Valor::mapa(m.m.borrow().copia()),
         _ => v.clone(),
     }
@@ -227,7 +227,7 @@ fn nova_lista(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 fn mapear(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("mapear", 1, &a[0])?;
     exige_funcao("mapear", 2, &a[1])?;
-    let itens = l.itens.borrow().clone();
+    let itens = l.itens.borrow().to_vec();
     let mut out = Vec::with_capacity(itens.len());
     for x in itens {
         out.push(vm.call_value(&a[1], vec![x])?);
@@ -238,7 +238,7 @@ fn mapear(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 fn filtrar(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("filtrar", 1, &a[0])?;
     exige_funcao("filtrar", 2, &a[1])?;
-    let itens = l.itens.borrow().clone();
+    let itens = l.itens.borrow().to_vec();
     let mut out = Vec::new();
     for x in itens {
         let r = vm.call_value(&a[1], vec![x.clone()])?;
@@ -252,7 +252,7 @@ fn filtrar(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 fn reduzir(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("reduzir", 1, &a[0])?;
     exige_funcao("reduzir", 2, &a[1])?;
-    let itens = l.itens.borrow().clone();
+    let itens = l.itens.borrow().to_vec();
     let mut acc = a[2].clone();
     for x in itens {
         acc = vm.call_value(&a[1], vec![acc, x])?;
@@ -263,7 +263,7 @@ fn reduzir(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 fn algum(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("algum", 1, &a[0])?;
     exige_funcao("algum", 2, &a[1])?;
-    let itens = l.itens.borrow().clone();
+    let itens = l.itens.borrow().to_vec();
     for x in itens {
         let r = vm.call_value(&a[1], vec![x])?;
         if ops::require_bool(&r, "O resultado da função passada para algum()")? {
@@ -276,7 +276,7 @@ fn algum(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 fn todos(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("todos", 1, &a[0])?;
     exige_funcao("todos", 2, &a[1])?;
-    let itens = l.itens.borrow().clone();
+    let itens = l.itens.borrow().to_vec();
     for x in itens {
         let r = vm.call_value(&a[1], vec![x])?;
         if !ops::require_bool(&r, "O resultado da função passada para todos()")? {
@@ -307,7 +307,7 @@ fn ultimo(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 fn contar(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     match &a[0] {
         Valor::Lista(l) => {
-            let itens = l.itens.borrow().clone();
+            let itens = l.itens.borrow().to_vec();
             let mut n = 0i64;
             for x in &itens {
                 if equals(x, &a[1])? {

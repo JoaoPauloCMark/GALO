@@ -102,7 +102,7 @@ fn parametros(fname: &str, p: Option<&Valor>) -> Res<Params> {
     match p {
         None | Some(Valor::Nulo) => Ok(Params::Nenhum),
         Some(Valor::Lista(l)) => {
-            let itens = l.itens.borrow().clone();
+            let itens = l.itens.borrow().to_vec();
             let mut out = Vec::new();
             for (i, v) in itens.iter().enumerate() {
                 out.push(para_sql(v, &(i + 1).to_string())?);
@@ -241,7 +241,7 @@ fn linha_mapa(colunas: &[String], valores: Vec<Valor>) -> Valor {
     let mut m = MapaInterno::default();
     for (c, v) in colunas.iter().zip(valores) {
         let t = Texto::de(c);
-        m.por_chave(Chave::Texto(t.clone()), Valor::Texto(t), v);
+        m.por_valida(Valor::Texto(t), v);
     }
     Valor::mapa(m)
 }

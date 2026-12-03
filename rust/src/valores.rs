@@ -117,7 +117,14 @@ impl std::borrow::Borrow<str> for Cadeia {
 impl PartialEq for Cadeia {
     #[inline]
     fn eq(&self, o: &Cadeia) -> bool {
-        self.as_str() == o.as_str()
+        match (self, o) {
+            // os curtos têm zeros depois do fim (toda construção parte de [0; CURTA]): basta
+            // comparar a estrutura inteira, sem chamar memcmp
+            (Cadeia::Curta { tamanho: a, bytes: x }, Cadeia::Curta { tamanho: b, bytes: y }) => a == b && x == y,
+            // um texto de até CURTA bytes é sempre Curta, e um maior sempre Longa
+            (Cadeia::Curta { .. }, Cadeia::Longa(_)) | (Cadeia::Longa(_), Cadeia::Curta { .. }) => false,
+            (Cadeia::Longa(a), Cadeia::Longa(b)) => a == b,
+        }
     }
 }
 impl Eq for Cadeia {}
@@ -166,21 +173,57 @@ pub struct Texto {
     pub s: Cadeia,
     /// Quantidade de caracteres (código Unicode).
     pub n: usize,
+    /// Hash do conteúdo, calculado na primeira vez que o texto vira chave de mapa (0 = ainda não).
+    /// Como no Python: contar com `m[t] = obter(m, t, 0) + 1` usa o mesmo texto duas vezes.
+    pub hash: Cell<u64>,
 }
 
 impl Texto {
     pub fn novo(s: String) -> Rc<Texto> {
         let n = if s.is_ascii() { s.len() } else { s.chars().count() };
-        Rc::new(Texto { s: Cadeia::from(s), n })
+        Rc::new(Texto { s: Cadeia::from(s), n, hash: Cell::new(0) })
     }
     pub fn de(s: &str) -> Rc<Texto> {
         let n = if s.is_ascii() { s.len() } else { s.chars().count() };
-        Rc::new(Texto { s: Cadeia::de(s), n })
+        Rc::new(Texto { s: Cadeia::de(s), n, hash: Cell::new(0) })
+    }
+    /// Os dígitos de um inteiro (o mesmo que `display`), sem passar por uma `String`.
+    pub fn de_inteiro(n: i64) -> Rc<Texto> {
+        let mut buf = [0u8; 20];
+        let mut i = buf.len();
+        let mut m = n.unsigned_abs();
+        loop {
+            i -= 1;
+            buf[i] = b'0' + (m % 10) as u8;
+            m /= 10;
+            if m == 0 {
+                break;
+            }
+        }
+        if n < 0 {
+            i -= 1;
+            buf[i] = b'-';
+        }
+        // SAFETY: só dígitos e o sinal (ASCII)
+        Texto::de_ascii(unsafe { std::str::from_utf8_unchecked(&buf[i..]) })
     }
     /// Pedaço de um texto que já se sabe ASCII: não precisa recontar os caracteres.
+    #[inline]
     pub fn de_ascii(s: &str) -> Rc<Texto> {
         debug_assert!(s.is_ascii());
-        Rc::new(Texto { s: Cadeia::de(s), n: s.len() })
+        if s.len() == 1 {
+            return Texto::caractere_ascii(s.as_bytes()[0]);
+        }
+        Rc::new(Texto { s: Cadeia::de(s), n: s.len(), hash: Cell::new(0) })
+    }
+    /// Os textos de um caractere ASCII são criados uma vez só e compartilhados (como no Python):
+    /// `fatia(t, i, i)`, `caracteres(t)` e afins não alocam, e numa busca em mapa a chave guardada
+    /// costuma ser o mesmo objeto (comparação por endereço, hash já calculado).
+    pub fn caractere_ascii(b: u8) -> Rc<Texto> {
+        thread_local! {
+            static ASCII: Vec<Rc<Texto>> = (0u8..128).map(|b| Texto::novo((b as char).to_string())).collect();
+        }
+        ASCII.with(|a| a[(b & 127) as usize].clone())
     }
     pub fn ascii(&self) -> bool {
         self.n == self.s.len()
@@ -222,7 +265,28 @@ impl PartialEq for Texto {
 impl Eq for Texto {}
 impl Hash for Texto {
     fn hash<H: Hasher>(&self, h: &mut H) {
-        self.s.hash(h)
+        h.write_u64(self.hash_fixo())
+    }
+}
+
+impl Texto {
+    /// Hash do texto, calculado uma vez e guardado (semente fixa: textos iguais têm sempre o mesmo
+    /// valor; nunca é 0, que marca "ainda não calculado").
+    #[inline]
+    pub fn hash_fixo(&self) -> u64 {
+        let v = self.hash.get();
+        if v != 0 {
+            v
+        } else {
+            self.calcular_hash()
+        }
+    }
+    #[inline(never)]
+    fn calcular_hash(&self) -> u64 {
+        use std::hash::BuildHasher;
+        let v = foldhash::fast::FixedState::with_seed(0x47414c4f).hash_one(self.s.as_str()) | 1;
+        self.hash.set(v);
+        v
     }
 }
 
@@ -280,21 +344,53 @@ impl Spec {
 
 // ---------------------------------------------------------------- coleções
 
+/// Posição de um contêiner no registro do coletor de ciclos (0: fora do registro). O próprio
+/// objeto sai do registro quando é liberado (`Drop`), então o registro só tem objetos vivos.
+pub struct Rastro(Cell<u32>);
+
+impl Rastro {
+    #[inline(always)]
+    pub const fn novo() -> Rastro {
+        Rastro(Cell::new(0))
+    }
+    #[inline(always)]
+    pub fn get(&self) -> u32 {
+        self.0.get()
+    }
+    #[inline(always)]
+    pub fn set(&self, v: u32) {
+        self.0.set(v)
+    }
+}
+
+macro_rules! sai_do_registro {
+    ($($t:ty),*) => {$(
+        impl Drop for $t {
+            #[inline]
+            fn drop(&mut self) {
+                let s = self.gc.get();
+                if s != 0 {
+                    crate::coletor::remover(s);
+                }
+            }
+        }
+    )*};
+}
+sai_do_registro!(Lista, Mapa, Registro, Celula, Closure, Metodo, TipoRegistro);
+
 pub struct Lista {
     pub itens: RefCell<Itens>,
-    /// Já está no registro do coletor de ciclos? Uma lista só de valores simples (textos,
-    /// números...) não aponta para nenhum contêiner e não pode fazer parte de um ciclo: fica fora
-    /// do registro (que a seguraria até a próxima coleta) e é liberada na hora. Ela entra quando
+    /// Uma lista só de valores simples (textos, números...) não aponta para nenhum contêiner e
+    /// não pode fazer parte de um ciclo: fica fora do registro do coletor. Ela entra quando
     /// recebe um contêiner (`Lista::recebe`).
-    rastreada: Cell<bool>,
+    pub gc: Rastro,
 }
 
 impl Lista {
     /// Chamar ao pôr `v` na lista (adicionar, inserir, lista[i] = v).
     #[inline]
     pub fn recebe(self: &Rc<Lista>, v: &Valor) {
-        if !self.rastreada.get() && v.eh_conteiner() {
-            self.rastreada.set(true);
+        if self.gc.get() == 0 && v.eh_conteiner() {
             crate::coletor::rastrear_lista(self);
         }
     }
@@ -393,43 +489,131 @@ pub fn chave_de(v: &Valor) -> Option<Chave> {
     })
 }
 
+/// Pode ser chave de mapa? (nulo, booleano, número ou texto)
+#[inline]
+pub fn eh_chave(v: &Valor) -> bool {
+    matches!(v, Valor::Nulo | Valor::Bool(_) | Valor::Int(_) | Valor::Grande(_) | Valor::Dec(_) | Valor::Texto(_))
+}
+
+#[inline(always)]
+fn hash_int(i: i64) -> u64 {
+    // multiplicar por um ímpar é uma bijeção: inteiros diferentes nunca têm o mesmo hash
+    (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+}
+
+/// Hash de uma chave normalizada.
+fn hash_da_chave(c: &Chave) -> u64 {
+    use std::hash::BuildHasher;
+    match c {
+        Chave::Texto(t) => t.hash_fixo(),
+        Chave::Int(i) => hash_int(*i),
+        Chave::Nulo => 0x6e75_6c6f_6e75_6c6f,
+        Chave::Bool(b) => 0x626f_6f6c_0000_0000 | *b as u64,
+        Chave::Dec(bits) => (bits ^ 0x0dec_0dec_0dec_0dec).wrapping_mul(0xC2B2_AE3D_27D4_EB4F),
+        Chave::Grande(g) => foldhash::fast::FixedState::with_seed(0x6772_616e).hash_one(g),
+    }
+}
+
+/// Hash da chave `v` (None se `v` não pode ser chave): chaves iguais pela regra de `chave_de`
+/// (`1` e `1.0`, por exemplo) têm o mesmo hash. Textos usam o hash guardado no próprio texto.
+#[inline]
+fn hash_de_chave(v: &Valor) -> Option<u64> {
+    match v {
+        Valor::Texto(t) => Some(t.hash_fixo()),
+        Valor::Int(i) => Some(hash_int(*i)),
+        _ => chave_de(v).map(|c| hash_da_chave(&c)),
+    }
+}
+
+/// A chave `k` (qualquer valor) é igual à chave guardada `kv`? (a regra de `chave_de`)
+#[inline]
+fn chave_igual(k: &Valor, kv: &Valor) -> bool {
+    match (k, kv) {
+        (Valor::Texto(a), Valor::Texto(b)) => Rc::ptr_eq(a, b) || a.s == b.s,
+        (Valor::Texto(_), _) | (_, Valor::Texto(_)) => false,
+        (Valor::Int(a), Valor::Int(b)) => a == b,
+        _ => match (chave_de(k), chave_de(kv)) {
+            (Some(x), Some(y)) => x == y,
+            _ => false,
+        },
+    }
+}
+
+/// Índice hash de um mapa grande: hash da chave -> posição da entrada. As chaves ficam só nas
+/// entradas (o índice não guarda cópias delas), e a busca compara a chave da entrada achada.
+#[derive(Default)]
+struct Indice {
+    por_hash: std::collections::HashMap<u64, u32, foldhash::fast::RandomState>,
+    /// Chaves cujo hash já pertence a outra chave do mapa (raríssimo): chave -> posição.
+    colisoes: Mapa_<Chave, u32>,
+}
+
 /// Entradas na ordem de inserção. Acima de `MAPA_PEQUENO` entradas há também um índice hash
-/// (chave normalizada -> posição); até lá, a busca percorre as entradas, o que é mais rápido que
-/// calcular o hash e poupa a tabela (a maioria dos mapas é pequena: um objeto JSON, um registro
-/// de banco, as opções de uma função).
+/// (`Indice`); até lá, a busca percorre as entradas, o que é mais rápido que calcular o hash e
+/// poupa a tabela (a maioria dos mapas é pequena: um objeto JSON, um registro de banco, as opções
+/// de uma função).
 #[derive(Default)]
 pub struct MapaInterno {
     entradas: Vec<Option<(Valor, Valor)>>,
-    indice: Option<Mapa_<Chave, usize>>,
+    indice: Option<Box<Indice>>,
     vivos: usize,
 }
 
 const MAPA_PEQUENO: usize = 8;
 
-/// A chave guardada `v` é a chave normalizada `c`? (a mesma regra do índice: `chave_de(v) == c`)
-#[inline]
-fn chave_igual(c: &Chave, v: &Valor) -> bool {
-    match (c, v) {
-        (Chave::Texto(a), Valor::Texto(b)) => Rc::ptr_eq(a, b) || a.s == b.s,
-        (Chave::Texto(_), _) | (_, Valor::Texto(_)) => false,
-        (Chave::Int(a), Valor::Int(b)) => a == b,
-        _ => chave_de(v).as_ref() == Some(c),
-    }
-}
-
 impl MapaInterno {
-    /// Posição da entrada viva com a chave `k`.
-    fn posicao(&self, k: &Chave) -> Option<usize> {
+    /// Posição da entrada viva com a chave `k` (`h`: o hash de `k`, se já calculado).
+    #[inline]
+    fn posicao(&self, k: &Valor) -> Option<usize> {
         match &self.indice {
-            Some(ix) => ix.get(k).copied(),
-            None => self.entradas.iter().position(|e| matches!(e, Some((kv, _)) if chave_igual(k, kv))),
+            None => {
+                // mapa pequeno: percorre as entradas; com chave de texto, compara endereço e
+                // conteúdo direto (sem passar pela regra geral de `chave_igual`)
+                if let Valor::Texto(t) = k {
+                    return self.entradas.iter().position(|e| match e {
+                        Some((Valor::Texto(kt), _)) => Rc::ptr_eq(t, kt) || t.s == kt.s,
+                        _ => false,
+                    });
+                }
+                self.entradas.iter().position(|e| matches!(e, Some((kv, _)) if chave_igual(k, kv)))
+            }
+            Some(ix) => {
+                let h = hash_de_chave(k)?;
+                let i = *ix.por_hash.get(&h)? as usize;
+                if let Some((kv, _)) = &self.entradas[i] {
+                    let igual = match (k, kv) {
+                        (Valor::Texto(a), Valor::Texto(b)) => Rc::ptr_eq(a, b) || a.s == b.s,
+                        _ => chave_igual(k, kv),
+                    };
+                    if igual {
+                        return Some(i);
+                    }
+                }
+                if ix.colisoes.is_empty() {
+                    return None;
+                }
+                ix.colisoes.get(&chave_de(k)?).map(|&i| i as usize)
+            }
+        }
+    }
+    /// Põe no índice a chave `k` (válida, ainda ausente) da entrada `i`.
+    fn indexar(ix: &mut Indice, k: &Valor, i: usize) {
+        let h = hash_de_chave(k).expect("chave de mapa válida");
+        match ix.por_hash.entry(h) {
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(i as u32);
+            }
+            std::collections::hash_map::Entry::Occupied(_) => {
+                ix.colisoes.insert(chave_de(k).expect("chave de mapa válida"), i as u32);
+            }
         }
     }
     fn criar_indice(&mut self) {
-        let mut ix = novo_hashmap();
+        let mut ix = Box::<Indice>::default();
+        ix.por_hash.reserve(self.vivos);
         for (i, e) in self.entradas.iter().enumerate() {
             if let Some((k, _)) = e {
-                ix.insert(chave_de(k).unwrap(), i);
+                Self::indexar(&mut ix, k, i);
             }
         }
         self.indice = Some(ix);
@@ -437,45 +621,55 @@ impl MapaInterno {
     pub fn len(&self) -> usize {
         self.vivos
     }
-    pub fn obter_chave(&self, k: &Chave) -> Option<&Valor> {
+    /// O valor da chave `k` (qualquer valor: se não pode ser chave, não está no mapa).
+    #[inline]
+    pub fn obter_ref(&self, k: &Valor) -> Option<&Valor> {
         let i = self.posicao(k)?;
         self.entradas[i].as_ref().map(|e| &e.1)
     }
     pub fn obter(&self, k: &Valor) -> Option<Valor> {
-        let c = chave_de(k)?;
-        self.obter_chave(&c).cloned()
+        self.obter_ref(k).map(|v| v.copia())
     }
     pub fn contem(&self, k: &Valor) -> bool {
-        match chave_de(k) {
-            Some(c) => self.posicao(&c).is_some(),
-            None => false,
-        }
+        self.posicao(k).is_some()
     }
-    /// Grava sem validar a chave (a chave já foi normalizada).
-    pub fn por_chave(&mut self, c: Chave, k: Valor, v: Valor) {
-        if let Some(i) = self.posicao(&c) {
+    /// Grava `v` na chave `k`, que precisa ser válida (`eh_chave`).
+    pub fn por_valida(&mut self, k: Valor, v: Valor) {
+        debug_assert!(eh_chave(&k));
+        if let Some(i) = self.posicao(&k) {
             if let Some(e) = self.entradas[i].as_mut() {
                 e.1 = v;
                 return;
             }
         }
         let i = self.entradas.len();
+        if let Some(ix) = &mut self.indice {
+            Self::indexar(ix, &k, i);
+        }
         self.entradas.push(Some((k, v)));
         self.vivos += 1;
-        match &mut self.indice {
-            Some(ix) => {
-                ix.insert(c, i);
-            }
-            None if self.vivos > MAPA_PEQUENO => self.criar_indice(),
-            None => {}
+        if self.indice.is_none() && self.vivos > MAPA_PEQUENO {
+            self.criar_indice();
         }
     }
     pub fn remover(&mut self, k: &Valor) -> Option<Valor> {
-        let c = chave_de(k)?;
-        let i = match &mut self.indice {
-            Some(ix) => ix.remove(&c)?,
-            None => self.posicao(&c)?,
-        };
+        let i = self.posicao(k)?;
+        if let Some(ix) = &mut self.indice {
+            let h = hash_de_chave(k).expect("chave de mapa válida");
+            if ix.por_hash.get(&h) == Some(&(i as u32)) {
+                ix.por_hash.remove(&h);
+                // uma chave com o mesmo hash que estava nas colisões passa para o lugar desta
+                if !ix.colisoes.is_empty() {
+                    let mover = ix.colisoes.iter().find(|(c, _)| hash_da_chave(c) == h).map(|(c, &j)| (c.clone(), j));
+                    if let Some((c, j)) = mover {
+                        ix.colisoes.remove(&c);
+                        ix.por_hash.insert(h, j);
+                    }
+                }
+            } else {
+                ix.colisoes.remove(&chave_de(k).expect("chave de mapa válida"));
+            }
+        }
         let e = self.entradas[i].take();
         self.vivos -= 1;
         if self.entradas.len() > 32 && self.vivos * 2 < self.entradas.len() {
@@ -512,13 +706,13 @@ impl MapaInterno {
     pub fn copia(&self) -> MapaInterno {
         let mut m = MapaInterno::default();
         for (k, v) in self.iter() {
-            m.por_chave(chave_de(k).unwrap(), k.clone(), v.clone());
+            m.por_valida(k.clone(), v.clone());
         }
         m
     }
     /// Resolve `mapa.campo`: busca exata; depois, ignorando acentos.
     pub fn achar_campo(&self, nome: &str) -> Option<Valor> {
-        let exato = Chave::Texto(Texto::de(nome));
+        let exato = Valor::Texto(Texto::de(nome));
         if let Some(i) = self.posicao(&exato) {
             if let Some(e) = &self.entradas[i] {
                 return Some(e.0.clone());
@@ -538,10 +732,9 @@ impl MapaInterno {
 
 pub struct Mapa {
     pub m: RefCell<MapaInterno>,
-    /// Já está no registro do coletor de ciclos? Como nas listas (`Lista::rastreada`): um mapa
-    /// só com valores simples (o caso comum, como um objeto JSON) fica fora do registro até
-    /// receber um contêiner. As chaves nunca são contêineres.
-    rastreado: Cell<bool>,
+    /// Como nas listas: um mapa só com valores simples (o caso comum, como um objeto JSON) fica
+    /// fora do registro do coletor até receber um contêiner. As chaves nunca são contêineres.
+    pub gc: Rastro,
 }
 
 impl Mapa {
@@ -553,40 +746,41 @@ impl Mapa {
     }
     /// Mapa fora do registro do coletor (para uso interno que nunca guarda contêineres).
     pub fn novo_interno(m: MapaInterno) -> Rc<Mapa> {
-        Rc::new(Mapa { m: RefCell::new(m), rastreado: Cell::new(false) })
+        Rc::new(Mapa { m: RefCell::new(m), gc: Rastro::novo() })
     }
     #[inline]
     fn recebe(self: &Rc<Mapa>, v: &Valor) {
-        if !self.rastreado.get() && v.eh_conteiner() {
-            self.rastreado.set(true);
+        if self.gc.get() == 0 && v.eh_conteiner() {
             crate::coletor::rastrear_mapa(self);
         }
     }
     /// `mapa[k] = v`, com o erro G321 para chaves inválidas.
     pub fn por(self: &Rc<Mapa>, k: Valor, v: Valor) -> Res<()> {
-        let c = chave_valida(&k)?;
+        validar_chave(&k)?;
         self.recebe(&v);
-        self.m.borrow_mut().por_chave(c, k, v);
+        self.m.borrow_mut().por_valida(k, v);
         Ok(())
     }
     pub fn por_texto(self: &Rc<Mapa>, k: &str, v: Valor) {
         let t = Texto::de(k);
         self.recebe(&v);
-        self.m.borrow_mut().por_chave(Chave::Texto(t.clone()), Valor::Texto(t), v);
+        self.m.borrow_mut().por_valida(Valor::Texto(t), v);
     }
     pub fn obter_texto(&self, k: &str) -> Option<Valor> {
-        self.m.borrow().obter_chave(&Chave::Texto(Texto::de(k))).cloned()
+        self.m.borrow().obter_ref(&Valor::Texto(Texto::de(k))).cloned()
     }
 }
 
-pub fn chave_valida(k: &Valor) -> Res<Chave> {
-    match chave_de(k) {
-        Some(c) => Ok(c),
-        None => Err(falha_s(
+/// Erro G321 se `k` não pode ser chave de mapa.
+pub fn validar_chave(k: &Valor) -> Res<()> {
+    if eh_chave(k) {
+        Ok(())
+    } else {
+        Err(falha_s(
             "G321",
             format!("{} não pode ser usado como chave de mapa.", crate::nomes::py_capitalize(&article(&type_name(k)))),
             "Use textos, números, booleanos ou nulo como chaves.",
-        )),
+        ))
     }
 }
 
@@ -594,6 +788,7 @@ pub fn chave_valida(k: &Valor) -> Res<Chave> {
 
 pub struct Celula {
     pub valor: RefCell<Valor>,
+    pub gc: Rastro,
 }
 
 /// Variáveis globais de um módulo (ou do programa principal).
@@ -688,6 +883,7 @@ pub struct Closure {
     pub globals: Rc<Globais>,
     /// Posições das globais e funções internas usadas pelo código (calculadas uma vez).
     pub lig: Rc<crate::bytecode::Ligacao>,
+    pub gc: Rastro,
 }
 
 pub type FnNativa = dyn Fn(&mut crate::vm::Vm, &[Valor]) -> Res<Valor>;
@@ -696,6 +892,9 @@ pub struct Nativa {
     pub name: String,
     pub key: String,
     pub fun: Rc<FnNativa>,
+    /// Para funções internas "puras" (não chamam código GALO nem mexem na pilha da VM): o
+    /// ponteiro direto. A VM chama sem copiar os argumentos para fora da pilha.
+    pub pura: Option<fn(&mut crate::vm::Vm, &[Valor]) -> Res<Valor>>,
     pub min_args: usize,
     pub max_args: Option<usize>,
     pub returns: Option<Vec<String>>,
@@ -706,6 +905,7 @@ pub struct Nativa {
 pub struct Metodo {
     pub receptor: Valor,
     pub funcao: Valor,
+    pub gc: Rastro,
 }
 
 pub struct TipoRegistro {
@@ -720,6 +920,7 @@ pub struct TipoRegistro {
     pub ctor: Valor,
     /// chave canônica -> Closure (primeiro parâmetro: eu), na ordem da declaração
     pub methods: Vec<(String, Valor)>,
+    pub gc: Rastro,
 }
 
 /// Próximo identificador de tipo de registro (começa em 1: 0 marca cache vazio).
@@ -743,6 +944,7 @@ impl TipoRegistro {
 pub struct Registro {
     pub tipo: Rc<TipoRegistro>,
     pub valores: RefCell<Vec<Valor>>,
+    pub gc: Rastro,
 }
 
 pub struct Modulo {
@@ -817,6 +1019,7 @@ pub fn metodo_ligado(obj: &Rc<Objeto>, chave: &str) -> Option<Valor> {
         key: canonico(&nome),
         name: nome,
         fun,
+        pura: None,
         min_args: m.min_args,
         max_args: m.max_args,
         returns: m.returns.clone(),
@@ -873,13 +1076,23 @@ pub enum Iterador {
 
 // ---------------------------------------------------------------- o valor
 
-#[derive(Clone)]
+// As variantes triviais (sem memória própria) vêm primeiro: `trivial()` vira uma comparação só.
+//
+// `repr(C, u8)`: o tipo fica no primeiro byte e o conteúdo de TODAS as variantes no oitavo (no
+// layout padrão, o `bool` ia para o segundo byte). Assim os bytes 1..8 nunca têm dados, e o
+// compilador copia um valor como tipo + 8 bytes, sem os movimentos sobrepostos de 15 bytes que
+// impediam o processador de repassar uma gravação recente direto para a leitura seguinte
+// (store-to-load forwarding) e travavam o laço da VM por ~10 ciclos a cada vez. Continua com 16
+// bytes, e `Option<Valor>` também (o nicho do byte de tipo continua valendo).
+#[repr(C, u64)]
 pub enum Valor {
     Nulo,
     Bool(bool),
     Int(i64),
-    Grande(Rc<BigInt>),
     Dec(f64),
+    /// Parâmetro não informado / variável ainda sem valor.
+    SemValor,
+    Grande(Rc<BigInt>),
     Texto(Rc<Texto>),
     Lista(Rc<Lista>),
     Mapa(Rc<Mapa>),
@@ -894,8 +1107,40 @@ pub enum Valor {
     Celula(Rc<Celula>),
     /// Iterador de `para`/`repita` (só aparece na pilha).
     Iter(Box<Iterador>),
-    /// Parâmetro não informado / variável ainda sem valor.
-    SemValor,
+}
+
+impl Clone for Valor {
+    /// Cópia rápida (triviais e referências comuns inline); o resto em `clone_raro`.
+    #[inline(always)]
+    fn clone(&self) -> Valor {
+        self.copia()
+    }
+}
+
+impl Valor {
+    #[inline(never)]
+    fn clone_raro(&self) -> Valor {
+        match self {
+            Valor::Nulo => Valor::Nulo,
+            Valor::Bool(b) => Valor::Bool(*b),
+            Valor::Int(i) => Valor::Int(*i),
+            Valor::Dec(x) => Valor::Dec(*x),
+            Valor::SemValor => Valor::SemValor,
+            Valor::Grande(g) => Valor::Grande(g.clone()),
+            Valor::Texto(t) => Valor::Texto(t.clone()),
+            Valor::Lista(l) => Valor::Lista(l.clone()),
+            Valor::Mapa(m) => Valor::Mapa(m.clone()),
+            Valor::Funcao(f) => Valor::Funcao(f.clone()),
+            Valor::Nativa(n) => Valor::Nativa(n.clone()),
+            Valor::Metodo(m) => Valor::Metodo(m.clone()),
+            Valor::Tipo(t) => Valor::Tipo(t.clone()),
+            Valor::Registro(r) => Valor::Registro(r.clone()),
+            Valor::Modulo(m) => Valor::Modulo(m.clone()),
+            Valor::Objeto(o) => Valor::Objeto(o.clone()),
+            Valor::Celula(c) => Valor::Celula(c.clone()),
+            Valor::Iter(i) => Valor::Iter(i.clone()),
+        }
+    }
 }
 
 impl Valor {
@@ -905,16 +1150,21 @@ impl Valor {
     /// Texto de um caractere; os ASCII são compartilhados (percorrer textos não aloca).
     pub fn caractere(c: char) -> Valor {
         if c.is_ascii() {
-            thread_local! {
-                static ASCII: Vec<Rc<Texto>> = (0u8..128).map(|b| Texto::novo((b as char).to_string())).collect();
-            }
-            return ASCII.with(|a| Valor::Texto(a[c as usize].clone()));
+            return Valor::Texto(Texto::caractere_ascii(c as u8));
         }
         Valor::Texto(Texto::novo(c.to_string()))
     }
     pub fn lista(itens: Vec<Valor>) -> Valor {
         let rastrear = itens.iter().any(Valor::eh_conteiner);
-        let l = Rc::new(Lista { itens: RefCell::new(Itens::novo(itens)), rastreada: Cell::new(rastrear) });
+        // os campos vão direto para a memória do Rc (montar a Lista antes e copiá-la inteira
+        // fazia o processador esperar as gravações recentes: ver `Valor`)
+        let mut l = Rc::<Lista>::new_uninit();
+        let l = unsafe {
+            let p = Rc::get_mut(&mut l).unwrap_unchecked().as_mut_ptr();
+            std::ptr::addr_of_mut!((*p).itens).write(RefCell::new(Itens::novo(itens)));
+            std::ptr::addr_of_mut!((*p).gc).write(Rastro::novo());
+            l.assume_init()
+        };
         if rastrear {
             crate::coletor::rastrear_lista(&l);
         }
@@ -922,7 +1172,7 @@ impl Valor {
     }
     pub fn mapa(m: MapaInterno) -> Valor {
         let rastrear = m.iter().any(|(_, v)| v.eh_conteiner());
-        let m = Rc::new(Mapa { m: RefCell::new(m), rastreado: Cell::new(rastrear) });
+        let m = Rc::new(Mapa { m: RefCell::new(m), gc: Rastro::novo() });
         if rastrear {
             crate::coletor::rastrear_mapa(&m);
         }
@@ -936,7 +1186,7 @@ impl Valor {
         let mut m = MapaInterno::default();
         for (k, v) in pares {
             let t = Texto::de(k);
-            m.por_chave(Chave::Texto(t.clone()), Valor::Texto(t), v);
+            m.por_valida(Valor::Texto(t), v);
         }
         Valor::mapa(m)
     }
@@ -1022,7 +1272,7 @@ impl Valor {
             Valor::Funcao(f) => Valor::Funcao(Rc::clone(f)),
             Valor::Registro(r) => Valor::Registro(Rc::clone(r)),
             Valor::Nativa(n) => Valor::Nativa(Rc::clone(n)),
-            _ => self.clone(),
+            _ => self.clone_raro(),
         }
     }
 }
@@ -1204,7 +1454,7 @@ fn repr_em(v: &Valor, vistos: &mut Vec<usize>, out: &mut String, prof: usize) ->
     }
     match v {
         Valor::Bool(b) => out.push_str(if *b { "verdadeiro" } else { "falso" }),
-        Valor::Int(i) => out.push_str(&i.to_string()),
+        Valor::Int(i) => out.push_str(Texto::de_inteiro(*i).s.as_str()),
         Valor::Grande(g) => out.push_str(&g.to_string()),
         Valor::Texto(t) => out.push_str(&quote(&t.s)),
         Valor::Dec(x) => out.push_str(&num::fmt_decimal(*x)),

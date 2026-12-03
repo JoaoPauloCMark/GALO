@@ -10,20 +10,42 @@
 //! (contagem total menos as referências internas). Quem tem referência externa está vivo, e
 //! tudo o que ele alcança também; o resto é lixo em ciclo, que é desfeito esvaziando os
 //! contêineres. Roda só em pontos seguros da máquina virtual (laços e chamadas).
+//!
+//! É geracional, como o do Python: os contêineres novos ficam no registro dos jovens, e a coleta
+//! comum olha só para eles; quem sobrevive vai para o registro dos velhos, que só é percorrido de
+//! novo (coleta completa) quando dobra de tamanho. Uma referência de um velho para um jovem conta
+//! como externa (o velho não está no conjunto analisado), então o jovem nunca é desfeito por
+//! engano; um ciclo que passe por velhos espera a próxima coleta completa.
 
 use crate::valores::*;
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::rc::{Rc, Weak};
+use std::cell::{Cell, UnsafeCell};
+use std::rc::Rc;
 
-enum Rastreado {
-    Lista(Weak<Lista>),
-    Mapa(Weak<Mapa>),
-    Registro(Weak<Registro>),
-    Celula(Weak<Celula>),
-    Funcao(Weak<Closure>),
-    Metodo(Weak<Metodo>),
-    Tipo(Weak<TipoRegistro>),
+#[derive(Clone, Copy)]
+enum Tipo {
+    Lista,
+    Mapa,
+    Registro,
+    Celula,
+    Funcao,
+    Metodo,
+    Tipo,
+}
+
+/// Um contêiner no registro: o endereço do objeto dentro do seu `Rc`. Não conta como referência:
+/// o objeto sai do registro ao ser liberado (o `Drop` dele chama `remover`), então todo endereço
+/// aqui é de um objeto vivo.
+#[derive(Clone, Copy)]
+struct Entrada {
+    tipo: Tipo,
+    p: *const (),
+}
+
+/// Os velhos ficam no começo do vetor (`e[..velhos]`), os jovens depois. Cada objeto guarda a
+/// sua posição + 1 no campo `gc`, para sair em tempo constante.
+struct Registro_ {
+    e: Vec<Entrada>,
+    velhos: usize,
 }
 
 enum Vivo {
@@ -47,46 +69,117 @@ fn limiar_minimo() -> usize {
 }
 
 thread_local! {
-    static REGISTRO: RefCell<Vec<Rastreado>> = const { RefCell::new(Vec::new()) };
-    static DESDE_ULTIMA: Cell<usize> = const { Cell::new(0) };
+    // UnsafeCell: só `registrar`, `remover` e `coletar` mexem, sem chamar código de fora no meio
+    static REGISTRO: UnsafeCell<Registro_> = const { UnsafeCell::new(Registro_ { e: Vec::new(), velhos: 0 }) };
+    static VELHOS_NA_ULTIMA_COMPLETA: Cell<usize> = const { Cell::new(0) };
     static LIMIAR: Cell<usize> = Cell::new(limiar_minimo());
     static PENDENTE: Cell<bool> = const { Cell::new(false) };
     static DESLIGADO: Cell<bool> = const { Cell::new(false) };
 }
 
+/// O campo `gc` do objeto de uma entrada.
+///
+/// SAFETY: o objeto de toda entrada do registro está vivo.
+#[inline(always)]
+unsafe fn rastro<'a>(e: Entrada) -> &'a Rastro {
+    match e.tipo {
+        Tipo::Lista => &(*(e.p as *const Lista)).gc,
+        Tipo::Mapa => &(*(e.p as *const Mapa)).gc,
+        Tipo::Registro => &(*(e.p as *const Registro)).gc,
+        Tipo::Celula => &(*(e.p as *const Celula)).gc,
+        Tipo::Funcao => &(*(e.p as *const Closure)).gc,
+        Tipo::Metodo => &(*(e.p as *const Metodo)).gc,
+        Tipo::Tipo => &(*(e.p as *const TipoRegistro)).gc,
+    }
+}
+
 #[inline]
-fn registrar(r: Rastreado) {
-    REGISTRO.with(|reg| reg.borrow_mut().push(r));
-    DESDE_ULTIMA.with(|d| {
-        let n = d.get() + 1;
-        d.set(n);
-        if n >= LIMIAR.with(|l| l.get()) {
+fn registrar(tipo: Tipo, p: *const (), gc: &Rastro) {
+    let _ = REGISTRO.try_with(|r| {
+        // SAFETY: nada aqui chama de volta o registro
+        let r = unsafe { &mut *r.get() };
+        r.e.push(Entrada { tipo, p });
+        gc.set(r.e.len() as u32);
+        // conta os jovens vivos (os que já foram liberados saíram do registro)
+        if r.e.len() - r.velhos == LIMIAR.with(|l| l.get()) {
             PENDENTE.with(|p| p.set(true));
             crate::interrupcao::chamar_atencao();
         }
     });
 }
 
+/// Tira do registro o objeto na posição `s` (o `gc` dele), que está sendo liberado.
+#[inline]
+pub fn remover(s: u32) {
+    let _ = REGISTRO.try_with(|r| {
+        // SAFETY: nada aqui chama de volta o registro; as entradas movidas são de objetos vivos
+        unsafe {
+            let r = &mut *r.get();
+            let i = s as usize - 1;
+            let ultimo = r.e.len() - 1;
+            let mut mover = |de: usize, para: usize| {
+                let e = *r.e.get_unchecked(de);
+                *r.e.get_unchecked_mut(para) = e;
+                rastro(e).set(para as u32 + 1);
+            };
+            if i < r.velhos {
+                // velho: o último velho ocupa o lugar, e o último jovem o do último velho
+                let uv = r.velhos - 1;
+                if i != uv {
+                    mover(uv, i);
+                }
+                if uv != ultimo {
+                    mover(ultimo, uv);
+                }
+                r.velhos -= 1;
+            } else if i != ultimo {
+                mover(ultimo, i);
+            }
+            r.e.set_len(ultimo);
+        }
+    });
+}
+
 pub fn rastrear_lista(l: &Rc<Lista>) {
-    registrar(Rastreado::Lista(Rc::downgrade(l)));
+    registrar(Tipo::Lista, Rc::as_ptr(l) as *const (), &l.gc);
 }
 pub fn rastrear_mapa(m: &Rc<Mapa>) {
-    registrar(Rastreado::Mapa(Rc::downgrade(m)));
+    registrar(Tipo::Mapa, Rc::as_ptr(m) as *const (), &m.gc);
 }
 pub fn rastrear_registro(r: &Rc<Registro>) {
-    registrar(Rastreado::Registro(Rc::downgrade(r)));
+    registrar(Tipo::Registro, Rc::as_ptr(r) as *const (), &r.gc);
 }
 pub fn rastrear_celula(c: &Rc<Celula>) {
-    registrar(Rastreado::Celula(Rc::downgrade(c)));
+    registrar(Tipo::Celula, Rc::as_ptr(c) as *const (), &c.gc);
 }
 pub fn rastrear_funcao(f: &Rc<Closure>) {
-    registrar(Rastreado::Funcao(Rc::downgrade(f)));
+    registrar(Tipo::Funcao, Rc::as_ptr(f) as *const (), &f.gc);
 }
 pub fn rastrear_metodo(m: &Rc<Metodo>) {
-    registrar(Rastreado::Metodo(Rc::downgrade(m)));
+    registrar(Tipo::Metodo, Rc::as_ptr(m) as *const (), &m.gc);
 }
 pub fn rastrear_tipo(t: &Rc<TipoRegistro>) {
-    registrar(Rastreado::Tipo(Rc::downgrade(t)));
+    registrar(Tipo::Tipo, Rc::as_ptr(t) as *const (), &t.gc);
+}
+
+/// Uma referência forte ao objeto de uma entrada.
+///
+/// SAFETY: `e.p` veio de `Rc::as_ptr` de um objeto vivo.
+unsafe fn segurar(e: Entrada) -> Vivo {
+    unsafe fn rc<T>(p: *const ()) -> Rc<T> {
+        let p = p as *const T;
+        Rc::increment_strong_count(p);
+        Rc::from_raw(p)
+    }
+    match e.tipo {
+        Tipo::Lista => Vivo::Lista(rc(e.p)),
+        Tipo::Mapa => Vivo::Mapa(rc(e.p)),
+        Tipo::Registro => Vivo::Registro(rc(e.p)),
+        Tipo::Celula => Vivo::Celula(rc(e.p)),
+        Tipo::Funcao => Vivo::Funcao(rc(e.p)),
+        Tipo::Metodo => Vivo::Metodo(rc(e.p)),
+        Tipo::Tipo => Vivo::Tipo(rc(e.p)),
+    }
 }
 
 /// Há uma coleta pendente? (conferido pela máquina virtual em pontos seguros)
@@ -96,17 +189,6 @@ pub fn pendente() -> bool {
 }
 
 impl Vivo {
-    fn ptr(&self) -> usize {
-        match self {
-            Vivo::Lista(x) => Rc::as_ptr(x) as *const u8 as usize,
-            Vivo::Mapa(x) => Rc::as_ptr(x) as *const u8 as usize,
-            Vivo::Registro(x) => Rc::as_ptr(x) as *const u8 as usize,
-            Vivo::Celula(x) => Rc::as_ptr(x) as *const u8 as usize,
-            Vivo::Funcao(x) => Rc::as_ptr(x) as *const u8 as usize,
-            Vivo::Metodo(x) => Rc::as_ptr(x) as *const u8 as usize,
-            Vivo::Tipo(x) => Rc::as_ptr(x) as *const u8 as usize,
-        }
-    }
     fn fortes(&self) -> usize {
         match self {
             Vivo::Lista(x) => Rc::strong_count(x),
@@ -118,18 +200,19 @@ impl Vivo {
             Vivo::Tipo(x) => Rc::strong_count(x),
         }
     }
-    /// Chama `f` com o endereço de cada contêiner referenciado diretamente. Devolve false se
-    /// não foi possível olhar o conteúdo (emprestado no momento): o objeto fica vivo.
-    fn filhos(&self, f: &mut dyn FnMut(usize)) -> bool {
-        fn valor(v: &Valor, f: &mut dyn FnMut(usize)) {
+    /// Chama `f` com a posição no registro (`gc`, 0 se fora dele) de cada contêiner referenciado
+    /// diretamente. Devolve false se não foi possível olhar o conteúdo (emprestado no momento): o
+    /// objeto fica vivo.
+    fn filhos(&self, f: &mut dyn FnMut(u32)) -> bool {
+        fn valor(v: &Valor, f: &mut dyn FnMut(u32)) {
             match v {
-                Valor::Lista(x) => f(Rc::as_ptr(x) as *const u8 as usize),
-                Valor::Mapa(x) => f(Rc::as_ptr(x) as *const u8 as usize),
-                Valor::Registro(x) => f(Rc::as_ptr(x) as *const u8 as usize),
-                Valor::Celula(x) => f(Rc::as_ptr(x) as *const u8 as usize),
-                Valor::Funcao(x) => f(Rc::as_ptr(x) as *const u8 as usize),
-                Valor::Metodo(x) => f(Rc::as_ptr(x) as *const u8 as usize),
-                Valor::Tipo(x) => f(Rc::as_ptr(x) as *const u8 as usize),
+                Valor::Lista(x) => f(x.gc.get()),
+                Valor::Mapa(x) => f(x.gc.get()),
+                Valor::Registro(x) => f(x.gc.get()),
+                Valor::Celula(x) => f(x.gc.get()),
+                Valor::Funcao(x) => f(x.gc.get()),
+                Valor::Metodo(x) => f(x.gc.get()),
+                Valor::Tipo(x) => f(x.gc.get()),
                 _ => {}
             }
         }
@@ -156,7 +239,7 @@ impl Vivo {
                 Err(_) => false,
             },
             Vivo::Registro(r) => {
-                f(Rc::as_ptr(&r.tipo) as *const u8 as usize);
+                f(r.tipo.gc.get());
                 match r.valores.try_borrow() {
                     Ok(vs) => {
                         for v in vs.iter() {
@@ -176,7 +259,7 @@ impl Vivo {
             },
             Vivo::Funcao(c) => {
                 for cel in c.cells.iter() {
-                    f(Rc::as_ptr(cel) as *const u8 as usize);
+                    f(cel.gc.get());
                 }
                 true
             }
@@ -232,40 +315,36 @@ impl Vivo {
 /// Recolhe os ciclos inalcançáveis. Devolve quantos contêineres foram desfeitos.
 pub fn coletar() -> usize {
     PENDENTE.with(|p| p.set(false));
-    DESDE_ULTIMA.with(|d| d.set(0));
     if DESLIGADO.with(|d| d.get()) {
         return 0;
     }
-    // 1. objetos ainda vivos (e limpeza do registro)
-    let antigos = REGISTRO.with(|r| std::mem::take(&mut *r.borrow_mut()));
-    let mut vivos: Vec<Vivo> = Vec::with_capacity(antigos.len());
-    let mut novo_registro: Vec<Rastreado> = Vec::with_capacity(antigos.len());
-    for r in antigos {
-        let v = match &r {
-            Rastreado::Lista(w) => w.upgrade().map(Vivo::Lista),
-            Rastreado::Mapa(w) => w.upgrade().map(Vivo::Mapa),
-            Rastreado::Registro(w) => w.upgrade().map(Vivo::Registro),
-            Rastreado::Celula(w) => w.upgrade().map(Vivo::Celula),
-            Rastreado::Funcao(w) => w.upgrade().map(Vivo::Funcao),
-            Rastreado::Metodo(w) => w.upgrade().map(Vivo::Metodo),
-            Rastreado::Tipo(w) => w.upgrade().map(Vivo::Tipo),
-        };
-        if let Some(v) = v {
-            vivos.push(v);
-            novo_registro.push(r);
-        }
-    }
+    // 1. os objetos analisados: só os jovens, ou todos na coleta completa
+    let base = VELHOS_NA_ULTIMA_COMPLETA.with(|b| b.get());
+    let (completa, ini, vivos) = REGISTRO.with(|r| {
+        // SAFETY: segurar só aumenta contagens (nada é liberado aqui)
+        let r = unsafe { &*r.get() };
+        let completa = r.velhos >= 2 * base + limiar_minimo();
+        let ini = if completa { 0 } else { r.velhos };
+        let vivos: Vec<Vivo> = r.e[ini..].iter().map(|&e| unsafe { segurar(e) }).collect();
+        (completa, ini, vivos)
+    });
     let n = vivos.len();
-    let mut indice: HashMap<usize, usize> = HashMap::with_capacity(n);
-    for (i, v) in vivos.iter().enumerate() {
-        indice.insert(v.ptr(), i);
-    }
+    // posição no registro (gc) -> índice em `vivos`: enquanto seguramos os objetos, ninguém entra
+    // nem sai do registro
+    let indice = |s: u32| -> Option<usize> {
+        let j = (s as usize).wrapping_sub(1).wrapping_sub(ini);
+        if s != 0 && j < n {
+            Some(j)
+        } else {
+            None
+        }
+    };
     // 2. referências externas = total - (1 nossa) - internas
     let mut refs: Vec<isize> = vivos.iter().map(|v| v.fortes() as isize - 1).collect();
     let mut bloqueado = vec![false; n];
     for (i, v) in vivos.iter().enumerate() {
-        let ok = v.filhos(&mut |p| {
-            if let Some(&j) = indice.get(&p) {
+        let ok = v.filhos(&mut |s| {
+            if let Some(j) = indice(s) {
                 refs[j] -= 1;
             }
         });
@@ -280,8 +359,8 @@ pub fn coletar() -> usize {
         alcancavel[i] = true;
     }
     while let Some(i) = fila.pop() {
-        vivos[i].filhos(&mut |p| {
-            if let Some(&j) = indice.get(&p) {
+        vivos[i].filhos(&mut |s| {
+            if let Some(j) = indice(s) {
                 if !alcancavel[j] {
                     alcancavel[j] = true;
                     fila.push(j);
@@ -298,17 +377,18 @@ pub fn coletar() -> usize {
             desfeitos += 1;
         }
     }
+    // os sobreviventes viram velhos (o lixo sai do registro ao ser liberado, logo abaixo)
     REGISTRO.with(|r| {
-        let mut reg = r.borrow_mut();
-        let recentes = std::mem::take(&mut *reg);
-        *reg = novo_registro;
-        reg.extend(recentes);
+        let r = unsafe { &mut *r.get() };
+        r.velhos = r.e.len();
     });
     drop(vivos);
     drop(lixo);
-    let restantes = REGISTRO.with(|r| r.borrow().len());
-    let minimo = limiar_minimo();
-    LIMIAR.with(|l| l.set(if minimo < LIMIAR_PADRAO { minimo } else { minimo.max(restantes) }));
+    if completa {
+        let velhos = REGISTRO.with(|r| unsafe { (*r.get()).velhos });
+        VELHOS_NA_ULTIMA_COMPLETA.with(|b| b.set(velhos));
+    }
+    LIMIAR.with(|l| l.set(limiar_minimo()));
     desfeitos
 }
 

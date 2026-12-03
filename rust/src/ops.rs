@@ -89,10 +89,10 @@ pub fn op_add(a: &Valor, b: &Valor) -> Res<Valor> {
             sem_estouro(x + y, x, y)
         }
         (Valor::Texto(x), Valor::Texto(y)) => {
-            Ok(Valor::Texto(Rc::new(Texto { s: Cadeia::juntar(&x.s, &y.s), n: x.n + y.n })))
+            Ok(Valor::Texto(Rc::new(Texto { s: Cadeia::juntar(&x.s, &y.s), n: x.n + y.n, hash: std::cell::Cell::new(0) })))
         }
         (Valor::Lista(x), Valor::Lista(y)) => {
-            let mut v = x.itens.borrow().clone();
+            let mut v = x.itens.borrow().to_vec();
             v.extend(y.itens.borrow().iter().cloned());
             Ok(Valor::lista(v))
         }
@@ -133,7 +133,7 @@ fn repetir_texto(t: &Texto, n: &Valor) -> Res<Valor> {
     if total > (1u128 << 34) {
         return Err(falha("G320", "Memória insuficiente para continuar a execução."));
     }
-    Ok(Valor::Texto(Rc::new(Texto { s: t.s.repeat(k as usize).into(), n: t.n * k as usize })))
+    Ok(Valor::Texto(Rc::new(Texto { s: t.s.repeat(k as usize).into(), n: t.n * k as usize, hash: std::cell::Cell::new(0) })))
 }
 
 pub fn op_mul(a: &Valor, b: &Valor) -> Res<Valor> {
@@ -485,7 +485,7 @@ pub fn op_ge(a: &Valor, b: &Valor) -> Res<bool> {
 pub fn op_in(a: &Valor, b: &Valor) -> Res<bool> {
     match b {
         Valor::Lista(l) => {
-            let itens = l.itens.borrow().clone();
+            let itens = l.itens.borrow().to_vec();
             for x in &itens {
                 if equals(a, x)? {
                     return Ok(true);
@@ -583,8 +583,8 @@ pub fn index_get(obj: &Valor, idx: &Valor) -> Res<Valor> {
             Ok(Valor::caractere(t.char_em(i)))
         }
         Valor::Mapa(m) => {
-            let c = chave_valida(idx)?;
-            match m.m.borrow().obter_chave(&c) {
+            validar_chave(idx)?;
+            match m.m.borrow().obter_ref(idx) {
                 Some(v) => Ok(v.clone()),
                 None => Err(falha_s(
                     "G305",

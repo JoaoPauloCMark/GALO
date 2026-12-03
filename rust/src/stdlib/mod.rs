@@ -112,6 +112,18 @@ pub fn todas() -> Registro {
     r
 }
 
+/// Funções internas que não chamam código GALO nem usam a pilha da VM: a VM as chama direto, com
+/// os argumentos na própria pilha (ver Nativa::pura). Na dúvida, uma função fica fora desta lista.
+const PURAS: &[&str] = &[
+    "tamanho", "obter", "adicionar", "inserir", "remover", "remover_chave", "fatia", "texto", "inteiro",
+    "decimal", "número", "booleano", "tipo", "raiz", "absoluto", "piso", "teto", "arredondar", "potência",
+    "logaritmo", "seno", "cosseno", "tangente", "mínimo", "máximo", "soma", "média", "dividir", "juntar",
+    "contém", "chaves", "valores", "pares", "caracteres", "código", "caractere", "maiúsculas", "minúsculas",
+    "aparar", "substituir", "formatar", "começa_com", "termina_com", "posição", "posição_final", "contar",
+    "repetir", "vazio", "primeiro", "último", "nova_lista", "é_número", "intervalo", "ordenar", "inverter",
+    "copiar",
+];
+
 pub fn nativa_de(d: &Def) -> Rc<Nativa> {
     let (min, max) = aridade(d.params);
     let assinatura = match d.assinatura {
@@ -123,6 +135,7 @@ pub fn nativa_de(d: &Def) -> Rc<Nativa> {
         name: d.nome.to_string(),
         key: canonico(d.nome),
         fun: Rc::new(move |vm: &mut Vm, args: &[Valor]| f(vm, args)),
+        pura: if PURAS.contains(&d.nome) { Some(d.f) } else { None },
         min_args: min,
         max_args: max,
         returns: d.retorna.and_then(parse_returns),
@@ -415,7 +428,7 @@ pub fn arredondar_comercial(numero: &Valor, casas: usize) -> Res<String> {
 /// Elementos de uma lista ou as chaves de um mapa.
 pub fn as_items(v: &Valor) -> Option<Vec<Valor>> {
     match v {
-        Valor::Lista(l) => Some(l.itens.borrow().clone()),
+        Valor::Lista(l) => Some(l.itens.borrow().to_vec()),
         Valor::Mapa(m) => Some(m.m.borrow().chaves()),
         _ => None,
     }

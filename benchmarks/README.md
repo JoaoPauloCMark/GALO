@@ -49,3 +49,20 @@ Tudo num único processador lógico. As ferramentas vêm do PATH ou das variáve
 
 As versões antigas da GALO são montadas a partir das tags do git em `benchmarks/.construcao/`: a
 0.2.0 roda na VM em Python; da 0.3.0 em diante, o `cargo` compila a VM nativa de cada uma.
+
+## Guarda de desempenho
+
+`guarda.py` roda versões pequenas dos mesmos programas sob o callgrind (valgrind) e compara a
+quantidade de instruções de máquina executadas com a base em `guarda_base.json`. Ao contrário do
+tempo, essa contagem é a mesma a cada execução, então uma piora de poucos por cento aparece mesmo
+numa máquina compartilhada. O workflow `.github/workflows/desempenho.yml` roda o guarda a cada
+mudança em `rust/` e falha se algum teste piorar mais de 8%.
+
+```bash
+python3 benchmarks/guarda.py                 # compara com a base
+python3 benchmarks/guarda.py --atualizar     # grava a base (depois de uma melhora, por exemplo)
+```
+
+A contagem não vê tudo: faltas de cache e esperas do processador não mudam o número de
+instruções. Ela pega a maioria das regressões (um caminho rápido que deixou de ser usado, uma
+cópia a mais); os tempos de verdade continuam vindo de `rodar.py`.

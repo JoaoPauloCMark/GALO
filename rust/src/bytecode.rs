@@ -106,6 +106,12 @@ pub mod op {
     pub const Q_COMPARA_CONST: u32 = 103;
     /// `LOAD_LOCAL a; CONST k; INDEX` (a[1], partes[2]...)
     pub const Q_INDICE_CONST: u32 = 104;
+    /// `LOAD_LOCAL a; LOAD_LOCAL b; ADD|SUB|MUL; STORE_LOCAL a` (a += b, a -= b, a *= b)
+    pub const Q_SOMA_LOCAIS: u32 = 105;
+    /// `LOAD_LOCAL a; LOAD_LOCAL b; ADD|SUB|MUL` (a + b...)
+    pub const Q_ARIT_LOCAIS: u32 = 106;
+    /// `LOAD_LOCAL a; CONST k; ADD|SUB|MUL` (a + 1, n - 2, x * 2.0...)
+    pub const Q_ARIT_CONST: u32 = 107;
 
     pub const NOMES: [&str; 63] = [
         "NOP", "CONST", "POP", "DUP", "LOAD_LOCAL", "STORE_LOCAL", "LOAD_CELL", "STORE_CELL", "MAKE_CELL",
@@ -218,8 +224,21 @@ pub struct Codigo {
     pub cache_campos: OnceCell<Box<[std::cell::Cell<(u64, u32)>]>>,
     /// Profundidade máxima da pilha de operandos (None = bytecode que desequilibra a pilha).
     pub profundidade: OnceCell<Option<usize>>,
+    /// O que a VM usa ao entrar na função (calculado na primeira chamada).
+    pub entrada: OnceCell<Entrada>,
+}
+
+/// O que a VM precisa ao entrar numa função, calculado uma vez por código.
+pub struct Entrada {
     /// Cópia do código com sequências comuns fundidas (ver `acelerar`); é o que a VM executa.
-    pub rapido: OnceCell<Box<[u32]>>,
+    pub ins: Box<[u32]>,
+    pub nparams: usize,
+    /// Variáveis locais além dos parâmetros (começam nulas).
+    pub extras: usize,
+    /// Espaço que a pilha precisa ter livre ao entrar: as variáveis extras mais a profundidade
+    /// máxima da pilha de operandos (None: bytecode que desequilibra a pilha).
+    pub espaco: Option<usize>,
+    pub typed: bool,
 }
 
 impl Codigo {
@@ -244,7 +263,7 @@ impl Codigo {
             ligacao: RefCell::new(None),
             cache_campos: OnceCell::new(),
             profundidade: OnceCell::new(),
-            rapido: OnceCell::new(),
+            entrada: OnceCell::new(),
         }
     }
     /// Quantos operandos, no máximo, este código empilha além das variáveis locais.
@@ -266,7 +285,20 @@ impl Codigo {
     /// O código que a VM executa: o original com sequências comuns fundidas (mesmas posições).
     #[inline]
     pub fn rapido(&self) -> &[u32] {
-        self.rapido.get_or_init(|| acelerar(&self.code))
+        &self.entrada().ins
+    }
+    #[inline]
+    pub fn entrada(&self) -> &Entrada {
+        self.entrada.get_or_init(|| {
+            let extras = self.nlocals.saturating_sub(self.params.len());
+            Entrada {
+                ins: acelerar(&self.code),
+                nparams: self.params.len(),
+                extras,
+                espaco: self.profundidade().map(|p| extras + p + 2),
+                typed: self.typed(),
+            }
+        })
     }
     pub fn typed(&self) -> bool {
         *self.typed.get_or_init(|| self.param_types.iter().any(|s| s.is_some()))
@@ -844,6 +876,7 @@ pub fn acelerar(code: &[u32]) -> Box<[u32]> {
     let o = |k: usize| code[2 * k];
     let a = |k: usize| code[2 * k + 1];
     let comparacao = |x: u32| matches!(x, LT | LE | GT | GE | EQ | NE);
+    let aritmetica = |x: u32| matches!(x, ADD | SUB | MUL);
     for k in 0..n {
         if o(k) != LOAD_LOCAL {
             continue;
@@ -851,6 +884,8 @@ pub fn acelerar(code: &[u32]) -> Box<[u32]> {
         let tem = |m: usize| k + m < n;
         if tem(3) && o(k + 1) == CONST && (o(k + 2) == ADD || o(k + 2) == SUB) && o(k + 3) == STORE_LOCAL && a(k + 3) == a(k) {
             q[2 * k] = Q_SOMA_LOCAL;
+        } else if tem(3) && o(k + 1) == LOAD_LOCAL && aritmetica(o(k + 2)) && o(k + 3) == STORE_LOCAL && a(k + 3) == a(k) {
+            q[2 * k] = Q_SOMA_LOCAIS;
         } else if tem(3) && o(k + 1) == LOAD_LOCAL && comparacao(o(k + 2)) && o(k + 3) == JUMP_IF_FALSE {
             q[2 * k] = Q_COMPARA_LOCAIS;
         } else if tem(3) && o(k + 1) == CONST && comparacao(o(k + 2)) && o(k + 3) == JUMP_IF_FALSE {
@@ -859,6 +894,10 @@ pub fn acelerar(code: &[u32]) -> Box<[u32]> {
             q[2 * k] = Q_INDICE_LOCAIS;
         } else if tem(2) && o(k + 1) == CONST && o(k + 2) == INDEX {
             q[2 * k] = Q_INDICE_CONST;
+        } else if tem(2) && o(k + 1) == LOAD_LOCAL && aritmetica(o(k + 2)) {
+            q[2 * k] = Q_ARIT_LOCAIS;
+        } else if tem(2) && o(k + 1) == CONST && aritmetica(o(k + 2)) {
+            q[2 * k] = Q_ARIT_CONST;
         }
     }
     q.into_boxed_slice()

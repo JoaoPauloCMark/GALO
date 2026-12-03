@@ -92,17 +92,32 @@ fn dividir(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 
 fn juntar(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     exige("juntar", 1, &a[0], &["lista"])?;
-    let sep_v = a.get(1).cloned().unwrap_or_else(|| Valor::texto(""));
-    let sep = exige_texto("juntar", 2, &sep_v)?;
+    let sep: &str = match a.get(1) {
+        Some(v) => exige_texto("juntar", 2, v)?.s.as_str(),
+        None => "",
+    };
     let itens = match &a[0] {
-        Valor::Lista(l) => l.itens.borrow().clone(),
+        Valor::Lista(l) => l.itens.borrow(),
         _ => unreachable!(),
     };
-    let mut partes = Vec::with_capacity(itens.len());
-    for x in &itens {
-        partes.push(display(x)?);
+    // um texto só, do tamanho certo (os itens que não são texto entram pela forma de `mostre`)
+    let mut tam = sep.len() * itens.len().saturating_sub(1);
+    for x in itens.iter() {
+        if let Valor::Texto(t) = x {
+            tam += t.s.len();
+        }
     }
-    Ok(Valor::texto(partes.join(&sep.s)))
+    let mut out = String::with_capacity(tam);
+    for (i, x) in itens.iter().enumerate() {
+        if i > 0 {
+            out.push_str(sep);
+        }
+        match x {
+            Valor::Texto(t) => out.push_str(&t.s),
+            _ => out.push_str(&display(x)?),
+        }
+    }
+    Ok(Valor::texto(out))
 }
 
 fn substituir(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
@@ -141,7 +156,7 @@ fn posicao(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
             }
         }
         Valor::Lista(l) => {
-            let itens = l.itens.borrow().clone();
+            let itens = l.itens.borrow().to_vec();
             for (i, x) in itens.iter().enumerate() {
                 if equals(x, &a[1])? {
                     return Ok(Valor::Int(i as i64 + 1));
@@ -163,7 +178,7 @@ fn posicao_final(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
             }
         }
         Valor::Lista(l) => {
-            let itens = l.itens.borrow().clone();
+            let itens = l.itens.borrow().to_vec();
             for (i, x) in itens.iter().enumerate().rev() {
                 if equals(x, &a[1])? {
                     return Ok(Valor::Int(i as i64 + 1));
@@ -210,6 +225,13 @@ pub fn limites_fatia(n: usize, inicio: &Valor, fim: Option<&Valor>) -> (usize, u
 }
 
 fn fatia(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
+    // caminho rápido: texto ASCII, 1 <= início <= fim <= tamanho
+    if let (Valor::Texto(t), Valor::Int(i), Some(Valor::Int(f))) = (&a[0], &a[1], a.get(2)) {
+        let (i, f) = (*i, *f);
+        if t.ascii() && i >= 1 && f >= i && f as u64 <= t.n as u64 {
+            return Ok(Valor::Texto(Texto::de_ascii(&t.s[(i - 1) as usize..f as usize])));
+        }
+    }
     let col = &a[0];
     if !matches!(col, Valor::Texto(_) | Valor::Lista(_)) {
         return Err(erro("G322", format!("A função fatia() espera um texto ou uma lista, mas recebeu {}.", artigo_de(col))));
@@ -227,7 +249,7 @@ fn fatia(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
             }
             // direto da fatia de bytes, com a quantidade de caracteres já conhecida (y - x)
             let (ia, ib) = (t.byte_de(x), t.byte_de(y));
-            Ok(Valor::Texto(Rc::new(Texto { s: Cadeia::de(&t.s[ia..ib]), n: y - x })))
+            Ok(Valor::Texto(Rc::new(Texto { s: Cadeia::de(&t.s[ia..ib]), n: y - x, hash: std::cell::Cell::new(0) })))
         }
         Valor::Lista(l) => {
             let itens = l.itens.borrow();
@@ -275,7 +297,7 @@ fn inverter(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     match &a[0] {
         Valor::Texto(t) => Ok(Valor::texto(t.s.chars().rev().collect::<String>())),
         Valor::Lista(l) => {
-            let mut v = l.itens.borrow().clone();
+            let mut v = l.itens.borrow().to_vec();
             v.reverse();
             Ok(Valor::lista(v))
         }
