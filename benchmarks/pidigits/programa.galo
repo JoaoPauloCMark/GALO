@@ -1,0 +1,46 @@
+# pidigits: dígitos de pi pelo algoritmo de torneira (inteiros sem limite de tamanho)
+função dez_dígitos(x)
+    defina t como texto(x)
+    retorne repetir("0", 10 - tamanho(t)) + t
+fim
+
+função pi_dígitos(total)
+    defina i como 0
+    defina k como 0
+    defina linha como 0
+    defina k1 como 1
+    defina n como 1
+    defina a como 0
+    defina d como 1
+    defina t como 0
+    defina u como 0
+    enquanto verdadeiro faça
+        k += 1
+        t = n * 2
+        n *= k
+        a += t
+        k1 += 2
+        a *= k1
+        d *= k1
+        se a >= n então
+            t = (n * 3 + a) // d
+            u = (n * 3 + a) % d + n
+            se d > u então
+                linha = linha * 10 + t
+                i += 1
+                se i % 10 == 0 então
+                    mostre "{dez_dígitos(linha)}\t:{i}"
+                    linha = 0
+                fim
+                se i >= total então
+                    retorne nulo
+                fim
+                a -= d * t
+                a *= 10
+                n *= 10
+            fim
+        fim
+    fim
+fim
+
+pi_dígitos(1000)

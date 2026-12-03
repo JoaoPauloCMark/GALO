@@ -1,0 +1,19 @@
+# crivo de Eratóstenes: quantos primos até N (lista de booleanos)
+função crivo(n)
+    defina primo como nova_lista(n + 1, verdadeiro)
+    defina quantos como 0
+    # primo[i + 1] diz se i é primo (as listas começam na posição 1)
+    para i de 2 até n faça
+        se primo[i + 1] então
+            quantos += 1
+            defina k como i * i
+            enquanto k <= n faça
+                primo[k + 1] = falso
+                k += i
+            fim
+        fim
+    fim
+    retorne quantos
+fim
+
+mostre crivo(2000000)

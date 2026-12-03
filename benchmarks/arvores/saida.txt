@@ -1,0 +1,8 @@
+esticada de profundidade 15: 65535
+16384 árvores de profundidade 4: 507904
+4096 árvores de profundidade 6: 520192
+1024 árvores de profundidade 8: 523264
+256 árvores de profundidade 10: 524032
+64 árvores de profundidade 12: 524224
+16 árvores de profundidade 14: 524272
+longa de profundidade 14: 32767

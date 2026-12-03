@@ -1,0 +1,107 @@
+# Benchmarks (roda no navegador): o filtro escolhe o teste e redesenha os dois gráficos.
+# Os dados vêm de site/dados/benchmarks.json (gerado por benchmarks/rodar.py), dentro da página.
+
+importe pontos_log, linha_tempo, tempo_ms de "../compartilhado/graficos.galo"
+importe "comum.galo" como comum
+
+comum.ativar_menu()
+
+defina página como elemento("#benchmarks")
+defina dados como de_json(página.atributo("data-dados"))
+
+função vírgula(x, casas como inteiro) retorna texto
+    retorne substituir(formatar(x, casas), ".", ",")
+fim
+
+função teste_por_id(id como texto)
+    para cada t em dados.testes faça
+        se t.id == id então
+            retorne t
+        fim
+    fim
+    retorne dados.testes[1]
+fim
+
+# "3,2× o tempo da GALO" visto de outra linguagem
+função relação_com_galo(ms, ms_galo) retorna texto
+    se ms_galo == nulo então
+        retorne ""
+    fim
+    se ms <= ms_galo então
+        retorne " · {vírgula(ms_galo / ms, 1)}× mais rápida que a GALO"
+    fim
+    retorne " · {vírgula(ms / ms_galo, 1)}× mais lenta que a GALO"
+fim
+
+função desenhar(id como texto)
+    defina teste como teste_por_id(id)
+    defina resultados como obter(dados.resultados, teste.id, {})
+    defina ms_galo como nulo
+    se "galo" em resultados então
+        ms_galo = resultados.galo.ms
+    fim
+
+    # 1. todas as linguagens neste teste, da mais rápida para a mais lenta
+    defina linhas como []
+    para cada l em dados.linguagens faça
+        se l.id em resultados então
+            defina r como resultados[l.id]
+            defina dica como "{l.nome}: {tempo_ms(r.ms)}"
+            se obter(r, "mem_mib", nulo) != nulo então
+                dica += " · pico de memória {vírgula(r.mem_mib, 1)} MiB"
+            fim
+            se l.id != "galo" então
+                dica += relação_com_galo(r.ms, ms_galo)
+            fim
+            adicionar(linhas, {"rótulo": l.nome, "valor": r.ms, "destaque": l.id == "galo", "dica": dica})
+        fim
+    fim
+    linhas = ordenar_por(linhas, função(l) retorne l.valor fim)
+    elemento("#titulo-linguagens").texto = "Tempo por linguagem — " + teste.nome
+    elemento("#descricao-teste").texto = teste.descricao
+    se tamanho(linhas) == 0 então
+        elemento("#grafico-linguagens").html = "<p class=\"vazio\">Sem resultados para este teste.</p>"
+    senão
+        elemento("#grafico-linguagens").html = pontos_log(linhas)
+    fim
+    defina linha_galo como filtrar(linhas, função(l) retorne l.destaque fim)
+    elemento("#leitura-linguagens").texto = se tamanho(linha_galo) > 0 então linha_galo[1].dica senão ""
+
+    # 2. só a GALO, em cada versão
+    defina pontos como []
+    para cada v em dados.linha_do_tempo faça
+        defina r como obter(v.resultados, teste.id, nulo)
+        defina valor como se r == nulo então nulo senão r.ms
+        defina dica como "GALO {v.versao} ({v.implementacao}, {v.data}): "
+        dica += se r == nulo então "não medido" senão tempo_ms(r.ms)
+        adicionar(pontos, {"rótulo": v.versao, "valor": valor, "grupo": v.implementacao, "dica": dica})
+    fim
+    elemento("#titulo-versoes").texto = "GALO ao longo das versões — " + teste.nome
+    elemento("#grafico-versoes").html = linha_tempo(pontos)
+    elemento("#leitura-versoes").texto = se tamanho(pontos) > 0 então último(pontos).dica senão ""
+fim
+
+# Dica: o gráfico inteiro escuta; cada ponto (ou faixa) tem os números em data-dica.
+função mostrar_dica(gráfico como texto, leitura como texto)
+    defina g como elemento(gráfico)
+    defina mostrar como função(info)
+        defina dica como info.alvo.atributo("data-dica")
+        se dica != nulo então
+            elemento(leitura).texto = dica
+        fim
+    fim
+    g.ao("passar_o_mouse", mostrar)
+    g.ao("focusin", mostrar)
+fim
+
+mostrar_dica("#grafico-linguagens", "#leitura-linguagens")
+mostrar_dica("#grafico-versoes", "#leitura-versoes")
+
+defina seletor como elemento("#teste")
+seletor.ao("mudanca", função(info)
+    desenhar(info.valor)
+fim)
+desenhar(seletor.valor)
+
+# os testes de navegador esperam esta marca para saber que a página está pronta
+elemento("body").definir_atributo("data-pronto", "sim")

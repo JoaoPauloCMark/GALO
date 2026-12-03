@@ -1,0 +1,29 @@
+# binary-trees: cria e percorre muitas árvores binárias (alocação e recursão)
+função criar(p)
+    se p == 0 então
+        retorne [nulo, nulo]
+    fim
+    retorne [criar(p - 1), criar(p - 1)]
+fim
+
+função conferir(a)
+    se a[1] == nulo então
+        retorne 1
+    fim
+    retorne 1 + conferir(a[1]) + conferir(a[2])
+fim
+
+defina n como 14
+defina mínima como 4
+defina máxima como máximo(mínima + 2, n)
+mostre "esticada de profundidade {máxima + 1}: {conferir(criar(máxima + 1))}"
+defina longa como criar(máxima)
+para p de mínima até máxima passo 2 faça
+    defina vezes como 2 ^ (máxima - p + mínima)
+    defina total como 0
+    para i de 1 até vezes faça
+        total += conferir(criar(p))
+    fim
+    mostre "{vezes} árvores de profundidade {p}: {total}"
+fim
+mostre "longa de profundidade {máxima}: {conferir(longa)}"

@@ -1,0 +1,28 @@
+# json: gera, escreve e lê de volta um documento JSON
+função montar(n)
+    defina itens como []
+    para i de 0 até n - 1 faça
+        adicionar(itens, {"id": i, "nome": "item " + texto(i), "preco": i * 1.5 + 0.25,
+                          "tags": ["a", "b", texto(i % 7)], "ativo": i % 3 == 0})
+    fim
+    retorne {"itens": itens, "total": n}
+fim
+
+função somar(dados)
+    defina soma_ids como 0
+    defina ativos como 0
+    defina soma_preços como 0.0
+    defina letras como 0
+    para cada item em dados["itens"] faça
+        soma_ids += item["id"]
+        se item["ativo"] então
+            ativos += 1
+        fim
+        soma_preços += item["preco"]
+        letras += tamanho(item["nome"]) + tamanho(item["tags"])
+    fim
+    mostre soma_ids, ativos, formatar(soma_preços, 2), letras, dados["total"]
+fim
+
+defina texto_json como para_json(montar(20000))
+somar(de_json(texto_json))

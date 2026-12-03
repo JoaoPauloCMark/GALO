@@ -1,0 +1,37 @@
+# k-nucleotide: frequência de trechos de DNA (mapas com chaves de texto)
+constante IM como 139968
+constante IA como 3877
+constante IC como 29573
+
+função gerar_dna(n)
+    defina letras como ["A", "C", "G", "T"]
+    defina partes como []
+    defina semente como 42
+    para i de 1 até n faça
+        semente = (semente * IA + IC) % IM
+        adicionar(partes, letras[semente * 4 // IM + 1])
+    fim
+    retorne juntar(partes, "")
+fim
+
+função frequências(dna, k)
+    defina contagem como {}
+    para i de 1 até tamanho(dna) - k + 1 faça
+        defina trecho como fatia(dna, i, i + k - 1)
+        contagem[trecho] = obter(contagem, trecho, 0) + 1
+    fim
+    retorne contagem
+fim
+
+defina dna como gerar_dna(200000)
+para cada k em [1, 2] faça
+    defina contagem como frequências(dna, k)
+    defina total como tamanho(dna) - k + 1
+    defina ordem como ordenar_por(chaves(contagem), função(t) retorne texto(1000000 - contagem[t]) + " " + t fim)
+    para cada trecho em ordem faça
+        mostre trecho, contagem[trecho] * 100000 // total
+    fim
+fim
+para cada trecho em ["GGT", "GGTA", "GGTATT", "GGTATTTTAATT", "GGTATTTTAATTTATAGT"] faça
+    mostre "{obter(frequências(dna, tamanho(trecho)), trecho, 0)}\t{trecho}"
+fim

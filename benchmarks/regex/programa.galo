@@ -1,0 +1,29 @@
+# regex: busca e troca com expressões regulares num texto de DNA
+constante IM como 139968
+constante IA como 3877
+constante IC como 29573
+
+função gerar_dna(n)
+    defina letras como ["a", "c", "g", "t"]
+    defina partes como []
+    defina semente como 42
+    para i de 1 até n faça
+        semente = (semente * IA + IC) % IM
+        adicionar(partes, letras[semente * 4 // IM + 1])
+    fim
+    retorne juntar(partes, "")
+fim
+
+defina dna como gerar_dna(300000)
+defina variantes como [
+    "agggtaaa|tttaccct", "[cgt]gggtaaa|tttaccc[acg]", "a[act]ggtaaa|tttacc[agt]t",
+    "ag[act]gtaaa|tttac[agt]ct", "agg[act]taaa|ttta[agt]cct", "aggg[acg]aaa|ttt[cgt]ccct",
+    "agggt[cgt]aa|tt[acg]accct", "agggta[cgt]a|t[acg]taccct", "agggtaa[cgt]|[acg]ttaccct"
+]
+para cada v em variantes faça
+    mostre v, tamanho(procurar_todos(dna, v))
+fim
+para cada troca em [["a[cg]t", "<1>"], ["g[at]c", "<22>"], ["tt+a", "-"], ["c(g|t)g", "\\1"]] faça
+    dna = substituir_padrão(dna, troca[1], troca[2])
+fim
+mostre tamanho(dna)

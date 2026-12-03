@@ -17,6 +17,7 @@ defina páginas como [
     ["/", "index.html", 200],
     ["/experimente", "experimente/index.html", 200],
     ["/painel", "painel/index.html", 200],
+    ["/benchmarks", "benchmarks/index.html", 200],
     ["/nao-encontrado", "404.html", 404]
 ]
 

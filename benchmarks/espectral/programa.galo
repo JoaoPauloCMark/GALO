@@ -1,0 +1,48 @@
+# spectral-norm: autovalor de uma matriz infinita (decimais e chamadas de função)
+função a(i, j)
+    retorne 1.0 / ((i + j) * (i + j + 1) // 2 + i + 1)
+fim
+
+# i e j contam a partir de 0, como no algoritmo original; v[j + 1] é o elemento j
+função mult_av(v, n)
+    defina r como nova_lista(n, 0.0)
+    para i de 0 até n - 1 faça
+        defina s como 0.0
+        para j de 0 até n - 1 faça
+            s += a(i, j) * v[j + 1]
+        fim
+        r[i + 1] = s
+    fim
+    retorne r
+fim
+
+função mult_atv(v, n)
+    defina r como nova_lista(n, 0.0)
+    para i de 0 até n - 1 faça
+        defina s como 0.0
+        para j de 0 até n - 1 faça
+            s += a(j, i) * v[j + 1]
+        fim
+        r[i + 1] = s
+    fim
+    retorne r
+fim
+
+função mult_atav(v, n)
+    retorne mult_atv(mult_av(v, n), n)
+fim
+
+defina n como 150
+defina u como nova_lista(n, 1.0)
+defina v como nova_lista(n, 0.0)
+para k de 1 até 10 faça
+    v = mult_atav(u, n)
+    u = mult_atav(v, n)
+fim
+defina vbv como 0.0
+defina vv como 0.0
+para i de 1 até n faça
+    vbv += u[i] * v[i]
+    vv += v[i] * v[i]
+fim
+mostre formatar(raiz(vbv / vv), 9)

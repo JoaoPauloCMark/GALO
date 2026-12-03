@@ -449,3 +449,39 @@ pre.codigo { margin: 0; padding: 20px 22px; font-size: .93rem; line-height: 1.7;
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- benchmarks */
+.filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 8px 0 16px; }
+.filtros label { font-weight: 800; }
+.filtro-descricao { color: var(--tinta-2); font-size: .92rem; }
+.grade-bench { grid-template-columns: 1fr 1fr; }
+.leitura { min-height: 1.5em; margin: 0 0 6px; font-size: .86rem; font-weight: 600; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.g-trilho { stroke: #f5efe6; stroke-width: 1; }
+.g-rotulo { font: 13px system-ui, sans-serif; fill: #57534e; }
+.g-destaque .g-rotulo { font-weight: 800; fill: #1c1917; }
+.g-destaque .g-valor { fill: #1c1917; }
+.g-alvo { fill: transparent; cursor: default; outline: none; }
+.g-alvo:hover, .g-alvo:focus-visible { fill: rgba(249, 115, 22, .08); }
+.g-grupo { font: 700 11px system-ui, sans-serif; fill: #a8a29e; letter-spacing: .02em; }
+.g-divisa { stroke: #e7e5e4; stroke-width: 1; }
+.g-versao { font-weight: 700; fill: #57534e; }
+.tabela-bench { padding: 18px 20px; margin: 16px 0; }
+.rolagem { overflow-x: auto; }
+.tabela-bench table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.tabela-bench th, .tabela-bench td { padding: 8px 10px; border-bottom: 1px solid var(--borda); text-align: right; white-space: nowrap; }
+.tabela-bench thead th { font-size: .8rem; color: var(--tinta-2); font-weight: 800; vertical-align: bottom; }
+.tabela-bench tbody th { text-align: left; font-weight: 700; min-width: 180px; }
+.tabela-bench tbody th small { display: block; font-weight: 400; color: var(--tinta-3); font-size: .78rem; white-space: normal; }
+.tabela-bench td.melhor { font-weight: 800; }
+.tabela-bench .col-galo, .tabela-bench thead th.galo { background: #fff7ed; color: #9a3412; }
+.tabela-bench td.ausente { color: var(--tinta-3); }
+.tabela-bench td.comparacao { text-align: left; color: var(--tinta-2); }
+.metodo { margin: 8px 0 48px; color: var(--tinta-2); font-size: .92rem; }
+.metodo h2 { font-size: 1.2rem; color: var(--tinta); }
+.versao-ling { display: inline-block; margin-right: 12px; }
+@media (max-width: 1020px) {
+  .grade-bench { grid-template-columns: 1fr; }
+}
+.g-valor-linha { font: 12px system-ui, sans-serif; fill: #57534e; font-variant-numeric: tabular-nums; }
+.g-destaque .g-valor-linha { font-weight: 800; fill: #1c1917; }
+.leitura { font-weight: 700; }

@@ -27,6 +27,7 @@ Variáveis de ambiente: `PORT` ou `PORTA` (padrão `8080`), `HOST` (padrão `127
 | `/` | Apresentação: uma janela que digita e **executa** programas sozinha, recursos, um erro real do compilador, 12 exemplos executáveis, calculadora, mini painel e instalação |
 | `/experimente` | Editor com realce de sintaxe e números de linha, execução (Ctrl+Enter), entradas para `leia()`, erros com a linha marcada, exemplos e links para compartilhar. `?exemplo=tabuada` abre um exemplo; `#codigo=...` abre um programa compartilhado |
 | `/painel` | Cafeteria ao vivo (simulação: pedidos, fila, máquina de espresso, grãos) e “Seus números” (execuções, erros mais comuns e palavras-chave de quem está usando, guardados no navegador) |
+| `/benchmarks` | A GALO comparada com C, C++, Rust, Go, JavaScript, Python e Ruby em 14 testes de desempenho (gráfico por linguagem e tabela completa) e a linha do tempo da GALO entre as versões, com um filtro por teste |
 
 ## Como o “Experimente” funciona
 
@@ -52,12 +53,13 @@ O código de quem visita o site **nunca é executado no servidor**.
 | `exemplos.galo` | lê os programas de `exemplos/` e os metadados dos comentários (`# título: ...`) |
 | `compartilhado/realce.galo` | realce de sintaxe da GALO — usado no servidor e no navegador |
 | `compartilhado/calculadora.galo` | analisador de expressões da calculadora (inteiros sem limite) |
-| `compartilhado/graficos.galo` | gráficos SVG: linha, barras, rosca e “faísca” |
+| `compartilhado/graficos.galo` | gráficos SVG: linha, barras, rosca, “faísca” e, para os benchmarks, pontos e linha do tempo em escala logarítmica |
 | `compartilhado/cafeteria.galo` | a simulação da cafeteria |
 | `compartilhado/link.galo` | links de compartilhamento com o programa dentro do endereço |
 | `compartilhado/estatisticas.galo` | “Seus números”: contagens guardadas no navegador |
 | `cliente/*.galo` | o que roda no navegador em cada página (`comum.galo` é compartilhado) |
 | `exemplos/*.galo` | os programas da galeria — para incluir um, basta criar o arquivo |
+| `dados/benchmarks.json` | resultados dos benchmarks, gerados por `python3 benchmarks/rodar.py` (veja `benchmarks/README.md`) |
 | `paginas/*.html` | modelos HTML (`partes/` tem o cabeçalho e o rodapé) |
 | `publico/` | CSS, mascote e ícone |
 | `Dockerfile` | imagem para publicar o site |

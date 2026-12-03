@@ -117,6 +117,25 @@ r = app.testar("GET", "/experimente?exemplo=tabuada")
 verificar('{n} × {i}' em r.corpo e "data-restaurar=\"nao\"" em r.corpo, "experimente abre o exemplo pedido")
 r = app.testar("GET", "/painel")
 verificar(r.status == 200 e "Seus números" em r.corpo e "Cafeteria ao vivo" em r.corpo, "painel")
+r = app.testar("GET", "/benchmarks")
+verificar(r.status == 200 e "Todos os testes" em r.corpo e "Recursão (fib)" em r.corpo e "data-dados=" em r.corpo, "benchmarks")
+verificar("class=\"ativo\">Benchmarks</a>" em r.corpo, "o menu marca a página de benchmarks")
+
+# formatação de tempos e gráficos da página de benchmarks
+verificar(graficos.tempo_ms(0.854) == "0,85 ms" e graficos.tempo_ms(12.34) == "12,3 ms" e graficos.tempo_ms(123.4) == "123 ms", "tempo_ms em ms")
+verificar(graficos.tempo_ms(1234) == "1,23 s" e graficos.tempo_ms(12345) == "12,3 s", "tempo_ms em segundos")
+defina pontos_teste como [{"rótulo": "GALO", "valor": 12.0, "destaque": verdadeiro, "dica": "GALO: 12 ms"},
+                          {"rótulo": "C", "valor": 1.5, "destaque": falso, "dica": "C: <1,5> ms"}]
+defina svg_pontos como graficos.pontos_log(pontos_teste)
+verificar(contar(svg_pontos, "<circle") == 2 e contar(svg_pontos, "tabindex=\"0\"") == 2, "um ponto e um alvo por linguagem")
+verificar("&lt;1,5&gt;" em svg_pontos e não ("<1,5>" em svg_pontos), "as dicas são escapadas")
+verificar(">1 ms<" em svg_pontos e ">10 ms<" em svg_pontos e ">100 ms<" em svg_pontos, "eixo logarítmico com potências de 10")
+defina svg_tempo como graficos.linha_tempo([
+    {"rótulo": "0.2.0", "valor": 9000.0, "grupo": "VM em Python", "dica": "a"},
+    {"rótulo": "0.3.0", "valor": 300.0, "grupo": "VM nativa (Rust)", "dica": "b"},
+    {"rótulo": "0.3.1", "valor": nulo, "grupo": "VM nativa (Rust)", "dica": "c"}])
+verificar(contar(svg_tempo, "<circle") == 2 e contar(svg_tempo, "class=\"g-divisa\"") == 1, "linha do tempo: pontos medidos e a divisa entre as VMs")
+verificar(contar(svg_tempo, "class=\"g-alvo\"") == 3, "linha do tempo: um alvo por versão, mesmo sem medida")
 
 # compilar (o servidor só compila; não guarda nada)
 r = app.testar("POST", "/api/compilar", {"código": "mostre 1 + 1", "origem": "experimente"})
@@ -135,7 +154,7 @@ fim
 defina exemplos como app.testar("GET", "/api/exemplos").json
 verificar(tamanho(exemplos) == 12 e exemplos[1].id == "ola" e exemplos[1].entradas == ["Ana"], "lista de exemplos")
 verificar(app.testar("GET", "/estatico/estilo.css").status == 200, "estilo")
-para cada js em ["/js/inicio.galoc", "/js/experimente.galoc", "/js/painel.galoc"] faça
+para cada js em ["/js/inicio.galoc", "/js/experimente.galoc", "/js/painel.galoc", "/js/benchmarks.galoc"] faça
     verificar(app.testar("GET", js).status == 200, "o programa do navegador {js} compila")
 fim
 

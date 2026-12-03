@@ -14,11 +14,11 @@ BASE="${BASE:-}"
 PY="${PYTHON:-python3}"
 
 rm -rf "$DESTINO"
-mkdir -p "$DESTINO/experimente" "$DESTINO/painel" "$DESTINO/js" "$DESTINO/_galo" "$DESTINO/estatico"
+mkdir -p "$DESTINO/experimente" "$DESTINO/painel" "$DESTINO/benchmarks" "$DESTINO/js" "$DESTINO/_galo" "$DESTINO/estatico"
 cd "$RAIZ"
 
 echo "Programas do navegador:"
-for cliente in inicio experimente painel basico; do
+for cliente in inicio experimente painel basico benchmarks; do
     "$PY" -m galo compilar "site/cliente/$cliente.galo" -o "$DESTINO/js/$cliente.galoc" >/dev/null
     echo "  js/$cliente.galoc"
 done

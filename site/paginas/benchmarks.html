@@ -1,0 +1,76 @@
+{% inclua "partes/cabeca.html" %}
+<main>
+  <div class="conteiner" id="benchmarks" data-dados="{{ dados_json }}">
+    <div class="painel-cabecalho">
+      <div>
+        <h1>Benchmarks</h1>
+        <p>Os mesmos programas escritos em GALO e em outras sete linguagens, com o mesmo algoritmo e a
+           mesma saída. Os gráficos são SVG desenhado por GALO, no seu navegador.</p>
+      </div>
+    </div>
+
+    {% se sem_dados %}
+    <p class="vazio">Ainda não há resultados. Rode <code>python3 benchmarks/rodar.py</code> para medir.</p>
+    {% fim %}
+
+    {% se tem_dados %}
+    <div class="grade-kpis">
+      <div class="kpi"><div class="kpi-rotulo">🧪 Testes</div><div class="kpi-valor">{{ kpi_testes }}</div><div class="kpi-detalhe">{{ kpi_testes_detalhe }}</div></div>
+      <div class="kpi"><div class="kpi-rotulo">🐍 GALO × Python</div><div class="kpi-valor">{{ kpi_python }}</div><div class="kpi-detalhe">{{ kpi_python_detalhe }}</div></div>
+      <div class="kpi"><div class="kpi-rotulo">⚖️ Diferença típica</div><div class="kpi-valor">{{ kpi_mediana }}</div><div class="kpi-detalhe">{{ kpi_mediana_detalhe }}</div></div>
+      <div class="kpi"><div class="kpi-rotulo">🚀 Evolução da GALO</div><div class="kpi-valor">{{ kpi_evolucao }}</div><div class="kpi-detalhe">{{ kpi_evolucao_detalhe }}</div></div>
+    </div>
+
+    <div class="filtros" role="group" aria-label="Filtro dos gráficos">
+      <label for="teste">Teste</label>
+      <span class="seletor"><select id="teste">{% para cada t em testes %}<option value="{{ t.id }}">{{ t.nome }}</option>{% fim %}</select></span>
+      <span class="filtro-descricao" id="descricao-teste">{{ primeira_descricao }}</span>
+    </div>
+
+    <div class="grade-graficos grade-bench">
+      <div class="cartao cartao-grafico">
+        <h3 id="titulo-linguagens">Tempo por linguagem</h3>
+        <div class="sub">tempo do processo inteiro · escala logarítmica · menor é melhor · passe o mouse (ou use Tab) nos pontos</div>
+        <p class="leitura" id="leitura-linguagens" aria-live="polite">&nbsp;</p>
+        <div id="grafico-linguagens"><p class="vazio">Carregando…</p></div>
+      </div>
+      <div class="cartao cartao-grafico">
+        <h3 id="titulo-versoes">GALO ao longo das versões</h3>
+        <div class="sub">o mesmo programa em cada versão publicada · escala logarítmica · menor é melhor</div>
+        <p class="leitura" id="leitura-versoes" aria-live="polite">&nbsp;</p>
+        <div id="grafico-versoes"><p class="vazio">Carregando…</p></div>
+      </div>
+    </div>
+
+    <section class="cartao tabela-bench" aria-labelledby="titulo-tabela">
+      <div class="bloco-titulo"><h2 id="titulo-tabela">Todos os testes</h2><p>tempo mediano de cada programa; o melhor de cada linha em negrito</p></div>
+      <div class="rolagem">
+        <table>
+          <thead><tr><th scope="col">Teste</th>{% para cada l em linguagens %}<th scope="col" class="{{ l.id }}">{{ l.nome }}</th>{% fim %}<th scope="col">GALO × Python</th></tr></thead>
+          <tbody>
+            {% para cada linha em tabela %}<tr><th scope="row"><span>{{ linha.nome }}</span><small>{{ linha.descricao }}</small></th>{% para cada c em linha.celulas %}<td class="{{ c.classe }}">{{ c.texto }}</td>{% fim %}<td class="comparacao">{{ linha.vs_python }}</td></tr>
+            {% fim %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="metodo" aria-labelledby="titulo-metodo">
+      <h2 id="titulo-metodo">Como foi medido</h2>
+      <ul>
+        <li>Medição de {{ gerado_em }}, em {{ ambiente.sistema }}, processador {{ ambiente.cpu }}.</li>
+        <li>{{ ambiente.metodo }}.</li>
+        <li>Todas as linguagens rodam o mesmo algoritmo, com o mesmo tamanho, e precisam imprimir exatamente a mesma
+            saída; sem paralelismo. Onde a biblioteca padrão da linguagem não tem o recurso (inteiros grandes, JSON e
+            expressões regulares em Rust; inteiros grandes e JSON em C e C++), o teste fica de fora (—).</li>
+        <li>A GALO é interpretada (uma máquina virtual de bytecode, como o Python e o Ruby); C, C++, Rust e Go são
+            compilados para código de máquina, e o JavaScript (Node) compila durante a execução.</li>
+        <li>Versões: {% para cada l em linguagens %}<span class="versao-ling">{{ l.nome }} {{ l.versao }}</span>{% fim %}</li>
+        <li>Os programas e o script que mede estão em <a href="{{ repositorio }}/tree/main/benchmarks">benchmarks/</a>
+            no repositório: <code>python3 benchmarks/rodar.py</code> refaz tudo na sua máquina.</li>
+      </ul>
+    </section>
+    {% fim %}
+  </div>
+</main>
+{% inclua "partes/rodape.html" %}

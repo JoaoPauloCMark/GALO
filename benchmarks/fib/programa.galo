@@ -1,0 +1,8 @@
+função fib(n)
+    se n < 2 então
+        retorne n
+    fim
+    retorne fib(n - 1) + fib(n - 2)
+fim
+
+mostre fib(30)

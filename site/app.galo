@@ -13,6 +13,7 @@
 
 importe carregar_exemplos de "exemplos.galo"
 importe realçar, PALAVRAS_CHAVE, LITERAIS de "compartilhado/realce.galo"
+importe tempo_ms de "compartilhado/graficos.galo"
 
 constante VERSÃO como "0.3"
 constante REPOSITÓRIO como "https://github.com/JoaoPauloCMark/GALO"
@@ -128,6 +129,124 @@ função contar_números() retorna mapa
     }
 fim
 
+# ------------------------------------------------------------------ benchmarks
+
+constante MESES como ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
+                      "setembro", "outubro", "novembro", "dezembro"]
+
+# "2026-12-02..." -> "2 de dezembro de 2026"
+função data_por_extenso(iso como texto) retorna texto
+    defina partes como dividir(fatia(iso, 1, 10), "-")
+    retorne "{inteiro(partes[3])} de {MESES[inteiro(partes[2])]} de {partes[1]}"
+fim
+
+função _mediana(valores como lista)
+    defina v como ordenar(valores)
+    defina n como tamanho(v)
+    se n % 2 == 1 então
+        retorne v[n // 2 + 1]
+    fim
+    retorne (v[n // 2] + v[n // 2 + 1]) / 2
+fim
+
+# 1,4× mais rápida / 1,2× mais lenta (razão = tempo da GALO ÷ tempo da outra)
+função comparação(razão) retorna texto
+    se razão <= 1 então
+        retorne substituir(formatar(1 / razão, 1), ".", ",") + "× mais rápida"
+    fim
+    retorne substituir(formatar(razão, 1), ".", ",") + "× mais lenta"
+fim
+
+# Resultados de benchmarks/rodar.py (site/dados/benchmarks.json); nulo se ainda não existem.
+função carregar_benchmarks()
+    tente
+        retorne de_json(ler_arquivo("dados/benchmarks.json"))
+    capture
+        retorne nulo
+    fim
+fim
+
+# Dados da página /benchmarks: tabela completa, indicadores e os dados brutos para os gráficos.
+função preparar_benchmarks(dados) retorna mapa
+    se dados == nulo então
+        retorne {"tem_dados": falso, "sem_dados": verdadeiro, "dados_json": '{}'}
+    fim
+    defina linguagens como dados.linguagens
+    defina tabela como []
+    defina razões_python como []
+    defina mais_rápida como 0
+    defina com_python como 0
+    para cada t em dados.testes faça
+        defina r como dados.resultados[t.id]
+        defina melhor como nulo
+        para cada l em linguagens faça
+            se l.id em r e (melhor == nulo ou r[l.id].ms < melhor) então
+                melhor = r[l.id].ms
+            fim
+        fim
+        defina células como []
+        para cada l em linguagens faça
+            se l.id em r então
+                defina classe como se r[l.id].ms == melhor então "melhor" senão ""
+                se l.id == "galo" então
+                    classe += " col-galo"
+                fim
+                adicionar(células, {"texto": tempo_ms(r[l.id].ms), "classe": classe})
+            senão
+                adicionar(células, {"texto": "—", "classe": se l.id == "galo" então "col-galo ausente" senão "ausente"})
+            fim
+        fim
+        defina vs_python como "—"
+        se "galo" em r e "python" em r e t.id != "partida" então
+            defina razão como r.galo.ms / r.python.ms
+            adicionar(razões_python, razão)
+            com_python += 1
+            se razão < 1 então
+                mais_rápida += 1
+            fim
+            vs_python = comparação(razão)
+        fim
+        adicionar(tabela, {"nome": t.nome, "descricao": t.descricao, "celulas": células, "vs_python": vs_python})
+    fim
+    # evolução: mediana, entre os testes, de (tempo na primeira versão ÷ tempo na última)
+    defina evolução como "—"
+    defina evolução_detalhe como ""
+    defina versões como dados.linha_do_tempo
+    se tamanho(versões) >= 2 então
+        defina primeira como versões[1]
+        defina última como versões[-1]
+        defina ganhos como []
+        para cada t em dados.testes faça
+            se t.id em primeira.resultados e t.id em última.resultados e t.id != "partida" então
+                adicionar(ganhos, primeira.resultados[t.id].ms / última.resultados[t.id].ms)
+            fim
+        fim
+        se tamanho(ganhos) > 0 então
+            evolução = substituir(formatar(_mediana(ganhos), 0), ".", ",") + "×"
+            evolução_detalhe = "mais rápida da {primeira.versao} para a {última.versao} (mediana)"
+        fim
+    fim
+    defina primeiro_teste como dados.testes[1]
+    retorne {
+        "tem_dados": verdadeiro, "sem_dados": falso,
+        "dados_json": para_json(dados),
+        "testes": dados.testes,
+        "primeira_descricao": primeiro_teste.descricao,
+        "linguagens": linguagens,
+        "tabela": tabela,
+        "kpi_testes": tamanho(dados.testes),
+        "kpi_testes_detalhe": "em {tamanho(linguagens)} linguagens",
+        "kpi_python": "{mais_rápida} de {com_python}",
+        "kpi_python_detalhe": "testes em que a GALO foi mais rápida que o Python",
+        "kpi_mediana": se tamanho(razões_python) > 0 então substituir(formatar(_mediana(razões_python), 1), ".", ",") + "×" senão "—",
+        "kpi_mediana_detalhe": "o tempo do Python, na mediana dos testes (menos de 1× é mais rápida)",
+        "kpi_evolucao": evolução,
+        "kpi_evolucao_detalhe": evolução_detalhe,
+        "gerado_em": data_por_extenso(dados.gerado_em),
+        "ambiente": dados.ambiente
+    }
+fim
+
 função _erro(mensagem como texto, status como inteiro)
     retorne resposta_json({"erro": mensagem}, status)
 fim
@@ -166,7 +285,7 @@ função criar_app(base como texto = "", estatico como booleano = falso, marca c
         defina d como {
             "titulo": título, "descricao": descrição, "script": base + script + sufixo, "versao": VERSÃO, "v": sufixo,
             "base": base, "estatico": estatico, "repositorio": REPOSITÓRIO,
-            "ativo_experimente": "", "ativo_painel": ""
+            "ativo_experimente": "", "ativo_painel": "", "ativo_benchmarks": ""
         }
         para cada chave, valor em extras faça
             d[chave] = valor
@@ -216,6 +335,17 @@ função criar_app(base como texto = "", estatico como booleano = falso, marca c
             "/js/painel.galoc", {"ativo_painel": "ativo"}))
     fim)
 
+    defina benchmarks como preparar_benchmarks(carregar_benchmarks())
+    app.get("/benchmarks", função(pedido)
+        defina extras como {"ativo_benchmarks": "ativo"}
+        para cada chave, valor em benchmarks faça
+            extras[chave] = valor
+        fim
+        retorne renderizar("paginas/benchmarks.html", página("Benchmarks — GALO",
+            "A GALO comparada com C, C++, Rust, Go, JavaScript, Python e Ruby em testes clássicos de desempenho, e a evolução de cada versão.",
+            "/js/benchmarks.galoc", extras))
+    fim)
+
     # Página de endereço inexistente (no GitHub Pages ela vira o 404.html).
     app.get("/nao-encontrado", função(pedido)
         retorne resposta_html(renderizar("paginas/nao_encontrado.html", página("Página não encontrada — GALO",
@@ -248,5 +378,6 @@ função criar_app(base como texto = "", estatico como booleano = falso, marca c
     app.cliente("/js/experimente.galoc", "cliente/experimente.galo")
     app.cliente("/js/painel.galoc", "cliente/painel.galo")
     app.cliente("/js/basico.galoc", "cliente/basico.galo")
+    app.cliente("/js/benchmarks.galoc", "cliente/benchmarks.galo")
     retorne app
 fim

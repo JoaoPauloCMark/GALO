@@ -333,9 +333,30 @@ class _SiteNoNavegador:
         nav.esperar(f"document.querySelector('#hora-cafeteria').textContent !== {json.dumps(hora)}", 5)
         self.assertEqual(nav.mensagens_do_console(), [])
 
+    def test_benchmarks(self):
+        self.abrir("/benchmarks")
+        nav = self.nav
+        nav.esperar("document.querySelectorAll('#grafico-linguagens circle').length > 0", 10, "o gráfico das linguagens")
+        linguagens = nav.avaliar("JSON.parse(document.querySelector('#benchmarks').dataset.dados).linguagens.length")
+        self.assertEqual(nav.avaliar("document.querySelectorAll('#grafico-linguagens circle').length"), linguagens)
+        self.assertIn("Recursão (fib)", self.texto("#titulo-linguagens"))
+        self.assertIn("GALO", self.texto("#leitura-linguagens"))
+        self.assertTrue(nav.avaliar("document.querySelector('#grafico-versoes svg path') !== null"))
+        # o filtro troca os dois gráficos e a descrição
+        nav.avaliar("(() => { const s = document.querySelector('#teste'); s.value = 'nbody';"
+                    " s.dispatchEvent(new Event('change')); })()")
+        nav.esperar("document.querySelector('#titulo-versoes').textContent.includes('N-corpos')", 5, "o filtro")
+        self.assertIn("planetas", self.texto("#descricao-teste"))
+        # passar o mouse num ponto mostra os números dele
+        # (o primeiro ponto é a linguagem mais rápida, que nunca é a GALO nestes testes)
+        nav.avaliar("document.querySelector('#grafico-linguagens .g-alvo')"
+                    ".dispatchEvent(new MouseEvent('mouseover', {bubbles: true}))")
+        self.assertIn("mais rápida que a GALO", self.texto("#leitura-linguagens"))
+        self.assertEqual(nav.mensagens_do_console(), [])
+
     def test_celular(self):
         self.nav.chamar("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True})
-        for caminho in ("/", "/experimente", "/painel"):
+        for caminho in ("/", "/experimente", "/painel", "/benchmarks"):
             with self.subTest(pagina=caminho):
                 self.abrir(caminho)
                 self.assertEqual(self.nav.avaliar("document.documentElement.scrollWidth"), 390, "nada pode vazar para o lado")
@@ -384,8 +405,9 @@ class TestGeracaoDoSiteEstatico(unittest.TestCase):
         with tempfile.TemporaryDirectory() as pasta:
             destino = gerar_site_estatico(pasta)
             arquivos = {os.path.relpath(os.path.join(r, a), destino) for r, _, aa in os.walk(destino) for a in aa}
-            for esperado in ("index.html", "experimente/index.html", "painel/index.html", "404.html", ".nojekyll",
-                             "js/inicio.galoc", "js/experimente.galoc", "js/painel.galoc", "js/basico.galoc",
+            for esperado in ("index.html", "experimente/index.html", "painel/index.html", "benchmarks/index.html", "404.html",
+                             ".nojekyll", "js/inicio.galoc", "js/experimente.galoc", "js/painel.galoc", "js/basico.galoc",
+                             "js/benchmarks.galoc",
                              "_galo/galo.js", "_galo/compilador.zip", "estatico/estilo.css", "estatico/compilador.js"):
                 self.assertIn(esperado, arquivos)
             with open(os.path.join(destino, "index.html"), encoding="utf-8") as f:

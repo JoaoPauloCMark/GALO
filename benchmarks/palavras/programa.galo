@@ -1,0 +1,29 @@
+# palavras: conta palavras de um texto (dividir texto e mapa de contagem)
+constante IM como 139968
+constante IA como 3877
+constante IC como 29573
+
+função gerar_texto(n)
+    defina partes como []
+    defina semente como 42
+    para i de 1 até n faça
+        semente = (semente * IA + IC) % IM
+        adicionar(partes, "p" + texto(semente % 2000))
+    fim
+    retorne juntar(partes, " ")
+fim
+
+função contar_palavras(texto_completo)
+    defina contagem como {}
+    para cada palavra em dividir(texto_completo, " ") faça
+        contagem[palavra] = obter(contagem, palavra, 0) + 1
+    fim
+    retorne contagem
+fim
+
+defina contagem como contar_palavras(gerar_texto(300000))
+defina ordem como ordenar_por(chaves(contagem), função(p) retorne texto(1000000 - contagem[p]) + " " + p fim)
+para cada palavra em fatia(ordem, 1, 5) faça
+    mostre palavra, contagem[palavra]
+fim
+mostre tamanho(contagem)

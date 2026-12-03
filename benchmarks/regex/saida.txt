@@ -1,0 +1,10 @@
+agggtaaa|tttaccct 4
+[cgt]gggtaaa|tttaccc[acg] 16
+a[act]ggtaaa|tttacc[agt]t 31
+ag[act]gtaaa|tttac[agt]ct 16
+agg[act]taaa|ttta[agt]cct 31
+aggg[acg]aaa|ttt[cgt]ccct 19
+agggt[cgt]aa|tt[acg]accct 25
+agggta[cgt]a|t[acg]taccct 15
+agggtaa[cgt]|[acg]ttaccct 29
+285380

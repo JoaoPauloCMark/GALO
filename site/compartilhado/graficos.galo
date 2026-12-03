@@ -134,3 +134,165 @@ função faísca(valores como lista, cor = "#f97316", largura = 120, altura = 36
     defina lista_pontos como juntar(pontos, " ")
     retorne "<svg viewBox=\"0 0 {largura} {altura}\" class=\"faisca\" aria-hidden=\"true\"><polyline points=\"{lista_pontos}\" fill=\"none\" stroke=\"{cor}\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
 fim
+
+# ------------------------------------------------------------------ benchmarks (escala logarítmica)
+
+# Tempo em milissegundos, para pessoas: "0,85 ms", "12,3 ms", "123 ms", "1,23 s".
+função tempo_ms(ms) retorna texto
+    se ms < 10 então
+        retorne substituir(formatar(ms, 2), ".", ",") + " ms"
+    fim
+    se ms < 100 então
+        retorne substituir(formatar(ms, 1), ".", ",") + " ms"
+    fim
+    se ms < 1000 então
+        retorne texto(arredondar(ms)) + " ms"
+    fim
+    se ms < 10000 então
+        retorne substituir(formatar(ms / 1000, 2), ".", ",") + " s"
+    fim
+    retorne substituir(formatar(ms / 1000, 1), ".", ",") + " s"
+fim
+
+# Faixa de potências de 10 que contém os valores: [expoente menor, expoente maior].
+função _décadas(valores como lista) retorna lista
+    defina menor como piso(logaritmo(mínimo(valores), 10))
+    defina maior como teto(logaritmo(máximo(valores), 10))
+    se maior <= menor então
+        maior = menor + 1
+    fim
+    retorne [menor, maior]
+fim
+
+função _rótulo_potência(expoente como inteiro) retorna texto
+    se expoente >= 3 então
+        retorne texto(10 ^ (expoente - 3)) + " s"
+    fim
+    se expoente >= 0 então
+        retorne texto(10 ^ expoente) + " ms"
+    fim
+    retorne substituir(texto(10.0 ^ expoente), ".", ",") + " ms"
+fim
+
+# Pontos em linhas, um por categoria, num eixo logarítmico (tempos muito diferentes cabem no mesmo
+# gráfico). `linhas`: lista de mapas {rótulo, valor, destaque, dica}, na ordem em que aparecem.
+# A linha em destaque leva a cor de ênfase e o nome em negrito; as outras ficam em cinza.
+função pontos_log(linhas como lista, largura = 640, cor = "#ea580c", cor_resto = "#78716c") retorna texto
+    defina altura_linha como 30
+    defina topo como 6
+    defina eixo como 26
+    defina esq como 168
+    defina dir como 88
+    defina altura como topo + tamanho(linhas) * altura_linha + eixo
+    defina valores como mapear(linhas, função(l) retorne l.valor fim)
+    defina faixa como _décadas(valores)
+    defina x0 como esq
+    defina x1 como largura - dir
+    função posição_x(v)
+        defina t como (logaritmo(v, 10) - faixa[1]) / (faixa[2] - faixa[1])
+        retorne x0 + t * (x1 - x0)
+    fim
+    defina partes como ["<svg viewBox=\"0 0 {largura} {altura}\" class=\"grafico\" role=\"img\" aria-label=\"Tempo por linguagem, em escala logarítmica\">"]
+    # grade vertical em cada potência de 10, com o rótulo embaixo
+    para k de faixa[1] até faixa[2] faça
+        defina gx como _n(posição_x(10.0 ^ k))
+        adicionar(partes, "<line x1=\"{gx}\" x2=\"{gx}\" y1=\"{topo}\" y2=\"{altura - eixo + 4}\" class=\"g-grade\"/>")
+        adicionar(partes, "<text x=\"{gx}\" y=\"{altura - 6}\" class=\"g-eixo\" text-anchor=\"middle\">{_rótulo_potência(k)}</text>")
+    fim
+    para cada i, l em linhas faça
+        defina y como topo + (i - 1) * altura_linha + altura_linha / 2
+        defina cx como _n(posição_x(l.valor))
+        defina c como se l.destaque então cor senão cor_resto
+        defina peso como se l.destaque então " g-destaque" senão ""
+        adicionar(partes, "<g class=\"g-linha{peso}\">")
+        adicionar(partes, "<line x1=\"{x0}\" x2=\"{x1}\" y1=\"{_n(y)}\" y2=\"{_n(y)}\" class=\"g-trilho\"/>")
+        adicionar(partes, "<text x=\"{x0 - 12}\" y=\"{_n(y + 4)}\" class=\"g-rotulo\" text-anchor=\"end\">{escapar_html(l.rótulo)}</text>")
+        adicionar(partes, "<circle cx=\"{cx}\" cy=\"{_n(y)}\" r=\"6\" fill=\"{c}\" stroke=\"#fff\" stroke-width=\"2\"/>")
+        adicionar(partes, "<text x=\"{x1 + 12}\" y=\"{_n(y + 4)}\" class=\"g-valor-linha\">{tempo_ms(l.valor)}</text>")
+        adicionar(partes, "<rect x=\"0\" y=\"{_n(y - altura_linha / 2)}\" width=\"{largura}\" height=\"{altura_linha}\" class=\"g-alvo\" tabindex=\"0\" data-dica=\"{escapar_html(l.dica)}\"><title>{escapar_html(l.dica)}</title></rect>")
+        adicionar(partes, "</g>")
+    fim
+    adicionar(partes, "</svg>")
+    retorne juntar(partes, "")
+fim
+
+# Linha do tempo de uma série só, em escala logarítmica: um ponto por versão, na ordem dada.
+# `pontos`: lista de mapas {rótulo, valor (ou nulo), grupo, dica}. Uma linha vertical separa os
+# grupos (por exemplo, a VM em Python e a VM nativa), com o nome de cada um no alto.
+função linha_tempo(pontos como lista, largura = 640, altura = 270, cor = "#ea580c") retorna texto
+    defina esq como 64
+    defina dir como 28
+    defina topo como 30
+    defina base como 40
+    defina com_valor como filtrar(pontos, função(p) retorne p.valor != nulo fim)
+    se tamanho(com_valor) == 0 então
+        retorne "<p class=\"vazio\">Este teste ainda não foi medido em nenhuma versão.</p>"
+    fim
+    defina faixa como _décadas(mapear(com_valor, função(p) retorne p.valor fim))
+    defina w como largura - esq - dir
+    defina h como altura - topo - base
+    defina n como tamanho(pontos)
+    função posição_x(i)
+        se n == 1 então
+            retorne esq + w / 2
+        fim
+        retorne esq + (i - 1) * w / (n - 1)
+    fim
+    função posição_y(v)
+        defina t como (logaritmo(v, 10) - faixa[1]) / (faixa[2] - faixa[1])
+        retorne topo + h - t * h
+    fim
+    defina partes como ["<svg viewBox=\"0 0 {largura} {altura}\" class=\"grafico\" role=\"img\" aria-label=\"Tempo da GALO em cada versão, em escala logarítmica\">"]
+    para k de faixa[1] até faixa[2] faça
+        defina gy como _n(posição_y(10.0 ^ k))
+        adicionar(partes, "<line x1=\"{esq}\" x2=\"{esq + w}\" y1=\"{gy}\" y2=\"{gy}\" class=\"g-grade\"/>")
+        adicionar(partes, "<text x=\"{esq - 8}\" y=\"{_n(posição_y(10.0 ^ k) + 4)}\" class=\"g-eixo\" text-anchor=\"end\">{_rótulo_potência(k)}</text>")
+    fim
+    # separação entre grupos de versões (ex.: VM em Python | VM nativa)
+    defina início_grupo como 1
+    para i de 1 até n faça
+        se i == n ou pontos[i + 1].grupo != pontos[i].grupo então
+            defina meio como (posição_x(início_grupo) + posição_x(i)) / 2
+            adicionar(partes, "<text x=\"{_n(meio)}\" y=\"14\" class=\"g-grupo\" text-anchor=\"middle\">{escapar_html(pontos[i].grupo)}</text>")
+            se i < n então
+                defina sx como _n((posição_x(i) + posição_x(i + 1)) / 2)
+                adicionar(partes, "<line x1=\"{sx}\" x2=\"{sx}\" y1=\"4\" y2=\"{topo + h}\" class=\"g-divisa\"/>")
+            fim
+            início_grupo = i + 1
+        fim
+    fim
+    defina trilha como []
+    para cada i, p em pontos faça
+        se p.valor != nulo então
+            adicionar(trilha, (se tamanho(trilha) == 0 então "M" senão "L") + _n(posição_x(i)) + " " + _n(posição_y(p.valor)))
+        fim
+    fim
+    adicionar(partes, "<path d=\"{juntar(trilha, " ")}\" fill=\"none\" stroke=\"{cor}\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>")
+    defina primeiro como nulo
+    defina último_i como nulo
+    para cada i, p em pontos faça
+        defina px como _n(posição_x(i))
+        adicionar(partes, "<text x=\"{px}\" y=\"{altura - 14}\" class=\"g-eixo g-versao\" text-anchor=\"middle\">{escapar_html(p.rótulo)}</text>")
+        se p.valor != nulo então
+            se primeiro == nulo então
+                primeiro = i
+            fim
+            último_i = i
+            adicionar(partes, "<circle cx=\"{px}\" cy=\"{_n(posição_y(p.valor))}\" r=\"5\" fill=\"{cor}\" stroke=\"#fff\" stroke-width=\"2\"/>")
+        fim
+    fim
+    # rótulos diretos só nas pontas: de onde veio e onde está
+    para cada i em (se primeiro == último_i então [primeiro] senão [primeiro, último_i]) faça
+        defina âncora como se i == último_i e n > 1 então "end" senão "start"
+        defina deslocamento como se âncora == "end" então -8 senão 8
+        adicionar(partes, "<text x=\"{_n(posição_x(i) + deslocamento)}\" y=\"{_n(posição_y(pontos[i].valor) - 10)}\" class=\"g-valor\" text-anchor=\"{âncora}\">{tempo_ms(pontos[i].valor)}</text>")
+    fim
+    # alvos de toque e de teclado: uma faixa vertical por versão
+    defina faixa_x como se n == 1 então w senão w / (n - 1)
+    para cada i, p em pontos faça
+        defina ax como _n(posição_x(i) - faixa_x / 2)
+        adicionar(partes, "<rect x=\"{ax}\" y=\"{topo - 6}\" width=\"{_n(faixa_x)}\" height=\"{h + 12}\" class=\"g-alvo\" tabindex=\"0\" data-dica=\"{escapar_html(p.dica)}\"><title>{escapar_html(p.dica)}</title></rect>")
+    fim
+    adicionar(partes, "</svg>")
+    retorne juntar(partes, "")
+fim

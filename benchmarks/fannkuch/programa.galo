@@ -1,0 +1,67 @@
+# fannkuch-redux: permutações e inversões de prefixos (listas e laços)
+# As listas da GALO começam na posição 1: perm[i + 1] guarda o elemento i do algoritmo original.
+função fannkuch(n)
+    defina perm1 como []
+    para i de 0 até n - 1 faça
+        adicionar(perm1, i)
+    fim
+    defina perm como nova_lista(n, 0)
+    defina contagem como nova_lista(n, 0)
+    defina máx_viradas como 0
+    defina soma como 0
+    defina num_perm como 0
+    defina r como n
+    enquanto verdadeiro faça
+        enquanto r != 1 faça
+            contagem[r] = r
+            r -= 1
+        fim
+        para i de 1 até n faça
+            perm[i] = perm1[i]
+        fim
+        defina viradas como 0
+        defina k como perm[1]
+        enquanto k != 0 faça
+            defina i como 1
+            defina j como k + 1
+            enquanto i < j faça
+                defina troca como perm[i]
+                perm[i] = perm[j]
+                perm[j] = troca
+                i += 1
+                j -= 1
+            fim
+            viradas += 1
+            k = perm[1]
+        fim
+        se viradas > máx_viradas então
+            máx_viradas = viradas
+        fim
+        se num_perm % 2 == 0 então
+            soma += viradas
+        senão
+            soma -= viradas
+        fim
+        enquanto verdadeiro faça
+            se r == n então
+                retorne [soma, máx_viradas]
+            fim
+            defina primeiro como perm1[1]
+            para i de 1 até r faça
+                perm1[i] = perm1[i + 1]
+            fim
+            perm1[r + 1] = primeiro
+            contagem[r + 1] -= 1
+            se contagem[r + 1] > 0 então
+                pare
+            fim
+            r += 1
+        fim
+        num_perm += 1
+    fim
+fim
+
+defina n como 9
+defina resultado como fannkuch(n)
+mostre resultado[1]
+mostre "Pfannkuchen({n}) = {resultado[2]}"

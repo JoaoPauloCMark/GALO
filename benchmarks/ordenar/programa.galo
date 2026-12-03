@@ -1,0 +1,24 @@
+# ordenar: ordena uma lista grande de inteiros
+constante IM como 139968
+constante IA como 3877
+constante IC como 29573
+
+função gerar(n)
+    defina números como []
+    defina semente como 42
+    para i de 1 até n faça
+        semente = (semente * IA + IC) % IM
+        defina alto como semente
+        semente = (semente * IA + IC) % IM
+        adicionar(números, alto * IM + semente)
+    fim
+    retorne números
+fim
+
+defina n como 400000
+defina ordenados como ordenar(gerar(n))
+defina soma como 0
+para i de 0 até n - 1 passo 1000 faça
+    soma = (soma + ordenados[i + 1] * (i // 1000 + 1)) % 1000000007
+fim
+mostre ordenados[1], ordenados[n // 2 + 1], ordenados[n], soma
