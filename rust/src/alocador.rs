@@ -17,11 +17,15 @@
 //! conexão, por exemplo) não pode ir para o sistema: vai para uma pilha de *órfãos*, que a thread
 //! da VM recolhe para as suas listas.
 
+//!
+//! Nada aqui pode alocar (nem travar com `std::sync::Mutex`, que no macOS cria o mutex do sistema
+//! com `Box` na primeira trava e voltaria a este alocador): a lista de lâminas é publicada com
+//! atômicos, e só uma thread acrescenta lâminas.
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, UnsafeCell};
 use std::ptr;
-use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
 /// Até 256 bytes, classes próximas (objetos da VM); depois, duas por potência de 2 (textos,
 /// vetores e inteiros grandes de tamanho médio).
@@ -47,23 +51,27 @@ thread_local! {
     };
 }
 
-/// Começo de cada lâmina, para outra thread reconhecer um bloco dela. Só a thread da VM
-/// acrescenta (com a trava); as outras só leem (com a trava), e só para endereços entre o menor
-/// e o maior de todas as lâminas.
-struct Laminas {
-    inicios: [usize; MAX_LAMINAS],
-    n: usize,
-}
-static LAMINAS: Mutex<Laminas> = Mutex::new(Laminas { inicios: [0; MAX_LAMINAS], n: 0 });
+/// Começo de cada lâmina, para outra thread reconhecer um bloco dela. Só a thread ativa (a da VM)
+/// acrescenta: grava o começo em `INICIOS[n]` e só depois publica `N_LAMINAS = n + 1` (Release).
+/// As outras leem `N_LAMINAS` (Acquire) e os começos até ali, e só para endereços entre o menor
+/// e o maior de todas as lâminas. Um bloco que chegou a outra thread foi criado depois da
+/// lâmina dele, então a lâmina já está publicada.
+static INICIOS: [AtomicUsize; MAX_LAMINAS] = [const { AtomicUsize::new(0) }; MAX_LAMINAS];
+static N_LAMINAS: AtomicUsize = AtomicUsize::new(0);
 static MENOR: AtomicUsize = AtomicUsize::new(usize::MAX);
 static MAIOR_FIM: AtomicUsize = AtomicUsize::new(0);
 /// Pilha (sem trava) de blocos de lâmina liberados em outras threads. Cada bloco guarda, no
 /// começo, o endereço do próximo e, logo depois, a sua classe.
 static ORFAOS: AtomicPtr<u8> = AtomicPtr::new(ptr::null_mut());
+/// Já há uma thread usando as lâminas? (só uma pode: é a única que acrescenta lâminas)
+static TEM_DONA: AtomicBool = AtomicBool::new(false);
 
 /// Liga o alocador de blocos pequenos na thread atual (a da VM; ela vive até o fim do processo).
+/// Só a primeira thread que pedir é ligada; nas outras, nada muda.
 pub fn ativar_nesta_thread() {
-    ATIVO.with(|a| a.set(true));
+    if !TEM_DONA.swap(true, Ordering::Relaxed) {
+        ATIVO.with(|a| a.set(true));
+    }
 }
 
 #[inline(always)]
@@ -107,8 +115,11 @@ fn de_lamina(p: *mut u8) -> bool {
     if a < MENOR.load(Ordering::Acquire) || a >= MAIOR_FIM.load(Ordering::Acquire) {
         return false;
     }
-    let l = LAMINAS.lock().unwrap_or_else(|e| e.into_inner());
-    l.inicios[..l.n].iter().any(|&i| a >= i && a < i + LAMINA)
+    let n = N_LAMINAS.load(Ordering::Acquire);
+    INICIOS[..n].iter().any(|i| {
+        let i = i.load(Ordering::Relaxed);
+        a >= i && a < i + LAMINA
+    })
 }
 
 /// Caminho lento da thread da VM: recolhe os órfãos ou corta o bloco de uma lâmina.
@@ -142,22 +153,19 @@ unsafe fn repor(ls: &mut Listas, c: usize) -> *mut u8 {
             *(b as *mut *mut u8) = ls.topo[k];
             ls.topo[k] = b;
         }
-        let mut l = LAMINAS.lock().unwrap_or_else(|e| e.into_inner());
-        if l.n == MAX_LAMINAS {
-            drop(l);
+        // só esta thread (a ativa) mexe em N_LAMINAS para cima
+        let n = N_LAMINAS.load(Ordering::Relaxed);
+        if n == MAX_LAMINAS {
             return System.alloc(Layout::from_size_align_unchecked(t, ALINHAMENTO));
         }
         let nova = System.alloc(Layout::from_size_align_unchecked(LAMINA, ALINHAMENTO));
         if nova.is_null() {
-            drop(l);
             return System.alloc(Layout::from_size_align_unchecked(t, ALINHAMENTO));
         }
-        let n = l.n;
-        l.inicios[n] = nova as usize;
-        l.n = n + 1;
+        INICIOS[n].store(nova as usize, Ordering::Relaxed);
         MENOR.fetch_min(nova as usize, Ordering::Release);
         MAIOR_FIM.fetch_max(nova as usize + LAMINA, Ordering::Release);
-        drop(l);
+        N_LAMINAS.store(n + 1, Ordering::Release);
         ls.livre = nova;
         ls.fim = nova.add(LAMINA);
     }
