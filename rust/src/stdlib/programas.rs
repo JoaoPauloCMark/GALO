@@ -34,7 +34,7 @@ pub fn diagnostico(e: &GaloErro, fonte: Option<&str>) -> Valor {
 fn compilar_programa(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let codigo = exige_texto("compilar_programa", 1, &a[0])?.clone();
     let nome_v = a.get(1).cloned().unwrap_or_else(|| Valor::texto("programa.galo"));
-    let nome = exige_texto("compilar_programa", 2, &nome_v)?.s.clone();
+    let nome = exige_texto("compilar_programa", 2, &nome_v)?.s.to_string();
     if codigo.n > LIMITE_CODIGO {
         return Err(erro("G322", format!("O código tem {} caracteres; compilar_programa() aceita até {}.", codigo.n, LIMITE_CODIGO)));
     }
@@ -70,7 +70,7 @@ fn compilar_programa(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
             let fonte_de = |e: &GaloErro| -> Option<String> {
                 if f.fontes.is_empty() {
                     if e.file.as_deref() == Some(nome.as_str()) {
-                        return Some(codigo.s.clone());
+                        return Some(codigo.s.to_string());
                     }
                     return None;
                 }

@@ -59,18 +59,35 @@ pub fn dividir_espacos(s: &str) -> Vec<String> {
 
 fn dividir(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let t = exige_texto("dividir", 1, &a[0])?;
-    let partes: Vec<String> = match opt_nulo(a, 1) {
-        None => dividir_espacos(&t.s),
+    // os pedaços vão direto para valores; se o texto é ASCII, os pedaços também são
+    let ascii = t.ascii();
+    let pedaco = |p: &str| Valor::Texto(if ascii { Texto::de_ascii(p) } else { Texto::de(p) });
+    let partes: Vec<Valor> = match opt_nulo(a, 1) {
+        None => t.s.split(py_isspace).filter(|p| !p.is_empty()).map(pedaco).collect(),
         Some(sep) => {
             let sep = exige_texto("dividir", 2, sep)?;
-            if sep.s.is_empty() {
-                t.s.chars().map(|c| c.to_string()).collect()
-            } else {
-                t.s.split(sep.s.as_str()).map(|p| p.to_string()).collect()
+            match sep.s.as_bytes() {
+                [] => t.s.chars().map(Valor::caractere).collect(),
+                // texto ASCII e separador de um byte (vírgula, ponto e vírgula, tabulação...):
+                // corta direto nos bytes
+                [b] if ascii => {
+                    let mut partes = Vec::new();
+                    let mut inicio = 0;
+                    for (i, c) in t.s.bytes().enumerate() {
+                        if c == *b {
+                            partes.push(Valor::Texto(Texto::de_ascii(&t.s[inicio..i])));
+                            inicio = i + 1;
+                        }
+                    }
+                    partes.push(Valor::Texto(Texto::de_ascii(&t.s[inicio..])));
+                    partes
+                }
+                [b] => t.s.split(*b as char).map(pedaco).collect(),
+                _ => t.s.split(sep.s.as_str()).map(pedaco).collect(),
             }
         }
     };
-    Ok(Valor::lista(partes.into_iter().map(Valor::texto).collect()))
+    Ok(Valor::lista(partes))
 }
 
 fn juntar(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
@@ -347,7 +364,7 @@ pub fn compilar_regex(fname: &str, padrao: &Valor) -> Res<std::rc::Rc<fancy_rege
         if c.len() >= MAXIMO_EM_CACHE {
             c.clear();
         }
-        c.insert(p.s.clone(), re.clone());
+        c.insert(p.s.to_string(), re.clone());
     });
     Ok(re)
 }
@@ -391,7 +408,7 @@ fn todas_correspondencias<'t>(fname: &str, re: &fancy_regex::Regex, texto: &'t s
 fn corresponde(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let re = compilar_regex("corresponde", &a[1])?;
     let t = exige_texto("corresponde", 1, &a[0])?;
-    Ok(Valor::Bool(re.is_match(&t.s).map_err(|e| erro_regex("corresponde", e))?))
+    Ok(Valor::Bool(re.is_match(t.s.as_str()).map_err(|e| erro_regex("corresponde", e))?))
 }
 
 fn procurar_todos(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {

@@ -19,7 +19,26 @@ mod unicode;
 mod valores;
 mod vm;
 
+/// No Linux com glibc, cada thread nova ganha uma arena de memória própria, que cresce aos poucos
+/// e deixa a VM (que roda numa thread separada, veja `main`) bem mais lenta para criar e liberar
+/// objetos. Com uma arena só, a VM usa o heap principal. (musl, Windows e macOS não precisam.)
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn ajustar_alocador() {
+    extern "C" {
+        fn mallopt(param: i32, valor: i32) -> i32;
+    }
+    const M_ARENA_MAX: i32 = -8;
+    // SAFETY: chamada antes de criar qualquer thread; mallopt só ajusta parâmetros do malloc
+    unsafe {
+        mallopt(M_ARENA_MAX, 1);
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn ajustar_alocador() {}
+
 fn main() {
+    ajustar_alocador();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // A máquina virtual roda numa thread com pilha grande: estruturas muito aninhadas (JSON,
     // listas dentro de listas) e o analisador recursivo nunca esgotam a pilha do sistema.
@@ -69,7 +88,7 @@ pub fn teste_lote(args: &[String]) -> i32 {
             continue;
         }
         let fonte = match stdlib::json::decodificar(linha) {
-            Ok(valores::Valor::Texto(t)) => t.s.clone(),
+            Ok(valores::Valor::Texto(t)) => t.s.to_string(),
             _ => String::new(),
         };
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lote_um(&fonte, &base, executar)));

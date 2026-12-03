@@ -97,7 +97,7 @@ fn de_valor(v: &Valor) -> J {
         Valor::Int(i) => J::Num(i.to_string()),
         Valor::Grande(g) => J::Num(g.to_string()),
         Valor::Dec(x) => J::Num(crate::num::repr_decimal(*x)),
-        Valor::Texto(t) => J::Texto(t.s.clone()),
+        Valor::Texto(t) => J::Texto(t.s.to_string()),
         Valor::Lista(l) => J::Lista(l.itens.borrow().iter().map(de_valor).collect()),
         Valor::Mapa(m) => J::Objeto(m.m.borrow().itens().iter().map(|(k, v)| (crate::valores::display(k).unwrap_or_default(), de_valor(v))).collect()),
         _ => J::Nulo,
@@ -113,7 +113,7 @@ fn campo(v: &Valor, k: &str) -> Valor {
 
 fn txt(v: &Valor) -> String {
     match v {
-        Valor::Texto(t) => t.s.clone(),
+        Valor::Texto(t) => t.s.to_string(),
         _ => String::new(),
     }
 }

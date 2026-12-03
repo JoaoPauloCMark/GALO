@@ -15,7 +15,7 @@
 use super::json::{codificar, J};
 use super::*;
 use std::cell::RefCell;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 
@@ -186,7 +186,7 @@ fn resposta_html(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 }
 
 fn redirecionar(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
-    let e = exige_texto("redirecionar", 1, &a[0])?.s.clone();
+    let e = exige_texto("redirecionar", 1, &a[0])?.s.to_string();
     let status = status_de("redirecionar", a.get(1), 303)?;
     Ok(objeto_resposta(Resposta { status, cabecalhos: vec![("Location".into(), e)], corpo: Vec::new() }))
 }
@@ -730,7 +730,7 @@ fn criar_servidor(_vm: &mut Vm, _a: &[Valor]) -> Res<Valor> {
     let obj = Objeto::novo("Servidor", Box::new(RefCell::new(Servidor::default())));
     fn rota(o: &Rc<Objeto>, metodo: &Valor, caminho: &Valor, funcao: &Valor) -> Res<Valor> {
         let m = exige_texto("rota", 1, metodo)?.s.to_uppercase();
-        let c = exige_texto("rota", 2, caminho)?.s.clone();
+        let c = exige_texto("rota", 2, caminho)?.s.to_string();
         exige_funcao("rota", 3, funcao)?;
         if !c.starts_with('/') {
             return Err(erro("G322", format!("O caminho da rota deve começar com '/': \"{}\".", c)));
@@ -746,8 +746,8 @@ fn criar_servidor(_vm: &mut Vm, _a: &[Valor]) -> Res<Valor> {
         objeto_metodo(&obj, m, 2, Some(2), Some("nulo"), doc, move |_vm, o, a| rota(o, &Valor::texto(mm.clone()), &a[0], &a[1]));
     }
     objeto_metodo(&obj, "arquivos", 2, Some(2), Some("nulo"), "Serve os arquivos de uma pasta a partir de um prefixo de URL.", |vm, o, a| {
-        let prefixo = exige_texto("arquivos", 1, &a[0])?.s.clone();
-        let pasta = exige_texto("arquivos", 2, &a[1])?.s.clone();
+        let prefixo = exige_texto("arquivos", 1, &a[0])?.s.to_string();
+        let pasta = exige_texto("arquivos", 2, &a[1])?.s.to_string();
         let real = vm.resolve_path(&pasta);
         if !std::path::Path::new(&real).is_dir() {
             return Err(erro("G326", format!("A pasta de arquivos estáticos \"{}\" não existe.", pasta)));
@@ -761,8 +761,8 @@ fn criar_servidor(_vm: &mut Vm, _a: &[Valor]) -> Res<Valor> {
         Ok(Valor::Nulo)
     });
     objeto_metodo(&obj, "cliente", 2, Some(2), Some("nulo"), "Compila e entrega um programa GALO para o navegador.", |vm, o, a| {
-        let url = exige_texto("cliente", 1, &a[0])?.s.clone();
-        let arq = exige_texto("cliente", 2, &a[1])?.s.clone();
+        let url = exige_texto("cliente", 1, &a[0])?.s.to_string();
+        let arq = exige_texto("cliente", 2, &a[1])?.s.to_string();
         let real = vm.resolve_path(&arq);
         if !std::path::Path::new(&real).is_file() {
             return Err(erro("G326", format!("O programa do navegador \"{}\" não existe.", arq)));
@@ -780,7 +780,7 @@ fn criar_servidor(_vm: &mut Vm, _a: &[Valor]) -> Res<Valor> {
         let porta = a.first().cloned().unwrap_or(Valor::Int(8000));
         let host = a.get(1).cloned().unwrap_or_else(|| Valor::texto("127.0.0.1"));
         exige_inteiro("iniciar", 1, &porta)?;
-        let host = exige_texto("iniciar", 2, &host)?.s.clone();
+        let host = exige_texto("iniciar", 2, &host)?.s.to_string();
         iniciar(vm, o, inteiro_i64(&porta), &host)?;
         Ok(Valor::Nulo)
     });
@@ -793,8 +793,8 @@ fn criar_servidor(_vm: &mut Vm, _a: &[Valor]) -> Res<Valor> {
         Ok(Valor::Nulo)
     });
     objeto_metodo(&obj, "testar", 2, Some(4), Some("mapa"), "Simula um pedido HTTP sem rede e devolve a resposta (útil em testes).", |vm, o, a| {
-        let metodo = exige_texto("testar", 1, &a[0])?.s.clone();
-        let caminho = exige_texto("testar", 2, &a[1])?.s.clone();
+        let metodo = exige_texto("testar", 1, &a[0])?.s.to_string();
+        let caminho = exige_texto("testar", 2, &a[1])?.s.to_string();
         let mut cab: Vec<(String, String)> = Vec::new();
         if let Some(c) = a.get(3) {
             let vazio = match c {
@@ -841,7 +841,7 @@ struct Trabalho {
 
 const LIMITE_CORPO: usize = 64 * 1024 * 1024;
 
-fn ler_pedido(leitor: &mut BufReader<std::net::TcpStream>) -> Option<(Pedido, String, bool)> {
+fn ler_pedido(leitor: &mut impl BufRead) -> Option<(Pedido, String, bool)> {
     let mut linha = String::new();
     loop {
         linha.clear();
@@ -898,14 +898,12 @@ fn data_http() -> String {
     chrono::Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
-fn atender_conexao(stream: std::net::TcpStream, tx: mpsc::Sender<Trabalho>, parar: Arc<AtomicBool>) {
+fn atender_conexao(stream: std::net::TcpStream, tx: &mpsc::Sender<Trabalho>, parar: &AtomicBool) {
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
-    let mut escrita = match stream.try_clone() {
-        Ok(s) => s,
-        Err(_) => return,
-    };
-    let mut leitor = BufReader::new(stream);
-    loop {
+    // lê e escreve pelo mesmo socket (&TcpStream é Read + Write), sem duplicar o descritor
+    let mut leitor = BufReader::new(&stream);
+    let mut escrita = &stream;
+    let ultimo_registro = loop {
         if parar.load(Ordering::SeqCst) {
             return;
         }
@@ -938,11 +936,73 @@ fn atender_conexao(stream: std::net::TcpStream, tx: mpsc::Sender<Trabalho>, para
         }
         let _ = escrita.flush();
         let ms = inicio.elapsed().as_secs_f64() * 1000.0;
-        eprintln!("{} {} -> {} ({:.0} ms)", metodo, alvo, r.status, ms);
+        // a linha do registro sai numa escrita só (eprintln! faria uma escrita por pedaço)
+        let registro = format!("{} {} -> {} ({:.0} ms)\n", metodo, alvo, r.status, ms);
         if !manter {
-            return;
+            break registro;
         }
+        let _ = std::io::stderr().write_all(registro.as_bytes());
+    };
+    // sem keep-alive, fecha a conexão antes de registrar: o cliente não espera pelo registro
+    drop(leitor);
+    drop(stream);
+    let _ = std::io::stderr().write_all(ultimo_registro.as_bytes());
+}
+
+/// Threads de conexão à espera de trabalho: cada uma deixa aqui o canal por onde recebe a próxima
+/// conexão (`None` = encerrar). Criar uma thread custa dezenas de microssegundos, mais que o resto
+/// de um pedido simples, então quem termina uma conexão fica ociosa em vez de acabar.
+type Ociosas = Arc<std::sync::Mutex<Vec<(u64, mpsc::Sender<Option<std::net::TcpStream>>)>>>;
+
+/// Acima disso, quem termina uma conexão acaba em vez de ficar esperando.
+const MAX_OCIOSAS: usize = 64;
+/// Tempo que uma thread ociosa espera por conexão antes de acabar.
+const ESPERA_OCIOSA: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn travar<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn trabalhador(id: u64, primeira: std::net::TcpStream, tx: mpsc::Sender<Trabalho>, parar: Arc<AtomicBool>, ociosas: Ociosas) {
+    let (meu_tx, meu_rx) = mpsc::channel::<Option<std::net::TcpStream>>();
+    let mut atual = Some(primeira);
+    while let Some(stream) = atual.take() {
+        atender_conexao(stream, &tx, &parar);
+        {
+            let mut lista = travar(&ociosas);
+            // `parar` é conferido com a lista travada: o aceitador liga `parar` antes de esvaziá-la
+            if parar.load(Ordering::SeqCst) || lista.len() >= MAX_OCIOSAS {
+                return;
+            }
+            lista.push((id, meu_tx.clone()));
+        }
+        atual = match meu_rx.recv_timeout(ESPERA_OCIOSA) {
+            Ok(proxima) => proxima,
+            Err(_) => {
+                let mut lista = travar(&ociosas);
+                if let Some(i) = lista.iter().position(|(x, _)| *x == id) {
+                    lista.remove(i);
+                    None
+                } else {
+                    // o aceitador já tirou esta thread da lista: a conexão está a caminho
+                    drop(lista);
+                    meu_rx.recv().ok().flatten()
+                }
+            }
+        };
     }
+}
+
+/// Desbloqueia a thread parada em `accept()` conectando no próprio ouvinte (quem chama já ligou
+/// `parar`, então a thread sai assim que aceita). Devolve se conseguiu conectar.
+fn acordar_aceitador(endereco: Option<std::net::SocketAddr>) -> bool {
+    let Some(mut alvo) = endereco else { return false };
+    if alvo.ip().is_unspecified() {
+        // ouvindo em 0.0.0.0 ou [::]: o loopback da mesma família chega nele
+        let local: std::net::IpAddr = if alvo.is_ipv4() { std::net::Ipv4Addr::LOCALHOST.into() } else { std::net::Ipv6Addr::LOCALHOST.into() };
+        alvo.set_ip(local);
+    }
+    std::net::TcpStream::connect_timeout(&alvo, std::time::Duration::from_secs(2)).is_ok()
 }
 
 fn iniciar(vm: &mut Vm, o: &Rc<Objeto>, porta: i64, host: &str) -> Res<()> {
@@ -973,27 +1033,54 @@ fn iniciar(vm: &mut Vm, o: &Rc<Objeto>, porta: i64, host: &str) -> Res<()> {
         s.saida = None;
     });
     let (tx, rx) = mpsc::channel::<Trabalho>();
-    let _ = ouvinte.set_nonblocking(true);
+    // O aceite é bloqueante: a thread acorda no instante em que chega uma conexão. (Uma versão
+    // anterior consultava o ouvinte em modo não bloqueante e dormia 5 ms com a fila vazia, o que
+    // somava até 5 ms a cada conexão nova.) Para encerrar, `acordar_aceitador` conecta no próprio
+    // ouvinte depois de ligar `parar`.
+    let endereco = ouvinte.local_addr().ok();
     let parar_aceite = parar.clone();
     let aceitador = std::thread::spawn(move || {
+        let ociosas: Ociosas = Arc::default();
         let mut threads: Vec<std::thread::JoinHandle<()>> = Vec::new();
-        while !parar_aceite.load(Ordering::SeqCst) {
-            match ouvinte.accept() {
+        let mut proximo_id = 0u64;
+        loop {
+            let aceito = ouvinte.accept();
+            if parar_aceite.load(Ordering::SeqCst) {
+                break;
+            }
+            match aceito {
                 Ok((stream, _)) => {
-                    let _ = stream.set_nonblocking(false);
                     let _ = stream.set_nodelay(true);
-                    let tx = tx.clone();
-                    let p = parar_aceite.clone();
+                    // a ociosa mais recente primeiro (a que tem a memória ainda quente)
+                    let ociosa = travar(&ociosas).pop();
+                    let stream = match ociosa {
+                        Some((_, canal)) => match canal.send(Some(stream)) {
+                            Ok(()) => continue,
+                            Err(mpsc::SendError(Some(devolvida))) => devolvida,
+                            Err(mpsc::SendError(None)) => continue,
+                        },
+                        None => stream,
+                    };
+                    proximo_id += 1;
+                    let (id, tx, p, o) = (proximo_id, tx.clone(), parar_aceite.clone(), ociosas.clone());
                     threads.retain(|t| !t.is_finished());
-                    threads.push(std::thread::spawn(move || atender_conexao(stream, tx, p)));
+                    threads.push(std::thread::spawn(move || trabalhador(id, stream, tx, p, o)));
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(std::time::Duration::from_millis(5)),
+                // falta de descritores e afins: espera um pouco em vez de girar sem parar
                 Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
             }
+        }
+        // as ociosas encerram; as ocupadas terminam a conexão em que estão
+        for (_, canal) in travar(&ociosas).drain(..) {
+            let _ = canal.send(None);
         }
         drop(tx);
         threads
     });
+    let encerrar_aceite = |parar: &AtomicBool| {
+        parar.store(true, Ordering::SeqCst);
+        acordar_aceitador(endereco)
+    };
     let mut interrompido = false;
     loop {
         if parar.load(Ordering::SeqCst) {
@@ -1017,7 +1104,10 @@ fn iniciar(vm: &mut Vm, o: &Rc<Objeto>, porta: i64, host: &str) -> Res<()> {
                         eprintln!("[GALO] falha interna em {} {}: {}", t.pedido.metodo, t.pedido.alvo, m);
                         json_erro(500, "Erro interno no servidor.", vec![])
                     }
-                    Err(outra) => return Err(outra),
+                    Err(outra) => {
+                        encerrar_aceite(&parar);
+                        return Err(outra);
+                    }
                 };
                 let _ = t.resposta.send(r);
                 vm.flush();
@@ -1026,9 +1116,9 @@ fn iniciar(vm: &mut Vm, o: &Rc<Objeto>, porta: i64, host: &str) -> Res<()> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
-    parar.store(true, Ordering::SeqCst);
-    // responde os pedidos que já chegaram e espera as conexões terminarem de enviar
-    let threads = aceitador.join().unwrap_or_default();
+    // responde os pedidos que já chegaram e espera as conexões terminarem de enviar; se não deu
+    // para acordar o aceitador (caso raro), ele fica para trás e some com o processo
+    let threads = if encerrar_aceite(&parar) { aceitador.join().unwrap_or_default() } else { Vec::new() };
     while let Ok(t) = rx.try_recv() {
         let _ = t.resposta.send(json_erro(503, "O servidor está sendo encerrado.", vec![]));
     }
@@ -1062,7 +1152,7 @@ fn opcao(m: &Rc<Mapa>, nomes: &[&str]) -> Option<Valor> {
 
 fn requisicao(url: &str, opcoes: Option<&Valor>) -> Res<Valor> {
     let opcoes = match opcoes {
-        None | Some(Valor::Nulo) => Rc::new(Mapa { m: RefCell::new(MapaInterno::default()) }),
+        None | Some(Valor::Nulo) => Mapa::novo_interno(MapaInterno::default()),
         Some(v) => exige_mapa("requisitar", 2, v)?.clone(),
     };
     if !(url.starts_with("http://") || url.starts_with("https://")) {
@@ -1127,13 +1217,13 @@ fn requisicao(url: &str, opcoes: Option<&Valor>) -> Res<Valor> {
 }
 
 fn requisitar(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
-    let url = exige_texto("requisitar", 1, &a[0])?.s.clone();
+    let url = exige_texto("requisitar", 1, &a[0])?.s.to_string();
     requisicao(&url, a.get(1))
 }
 
 fn buscar(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     exige_funcao("buscar", 3, &a[2])?;
-    let r = match exige_texto("buscar", 1, &a[0]).map(|t| t.s.clone()).and_then(|u| requisicao(&u, a.get(1))) {
+    let r = match exige_texto("buscar", 1, &a[0]).map(|t| t.s.to_string()).and_then(|u| requisicao(&u, a.get(1))) {
         Ok(r) => r,
         Err(Falha::Erro(e)) if e.code == "G325" => Valor::mapa_de(vec![
             ("status", Valor::Int(0)),

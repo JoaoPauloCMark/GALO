@@ -27,7 +27,11 @@ pub fn py_isspace(c: char) -> bool {
 
 /// `str.strip()` do Python.
 pub fn py_strip(s: &str) -> &str {
-    s.trim_matches(py_isspace)
+    // caso comum: começa e termina com um caractere ASCII visível, não há o que tirar
+    match (s.as_bytes().first(), s.as_bytes().last()) {
+        (Some(&a), Some(&b)) if (0x21..0x80).contains(&a) && (0x21..0x80).contains(&b) => s,
+        _ => s.trim_matches(py_isspace),
+    }
 }
 
 /// `str.splitlines()` do Python (sem manter os terminadores).
@@ -35,6 +39,30 @@ pub fn py_splitlines(s: &str) -> Vec<&str> {
     let mut linhas = Vec::new();
     let mut inicio = 0;
     let bytes = s.as_bytes();
+    if s.is_ascii() {
+        // os terminadores fora do ASCII (U+0085, U+2028, U+2029) não aparecem: basta olhar bytes
+        let mut i = 0;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\n' | b'\x0b' | b'\x0c' | b'\x1c' | b'\x1d' | b'\x1e' => {
+                    linhas.push(&s[inicio..i]);
+                    inicio = i + 1;
+                }
+                b'\r' => {
+                    linhas.push(&s[inicio..i]);
+                    inicio = if i + 1 < bytes.len() && bytes[i + 1] == b'\n' { i + 2 } else { i + 1 };
+                    i = inicio;
+                    continue;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        if inicio < s.len() {
+            linhas.push(&s[inicio..]);
+        }
+        return linhas;
+    }
     let mut iter = s.char_indices().peekable();
     while let Some((i, c)) = iter.next() {
         let fim_de_linha = matches!(

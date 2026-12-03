@@ -52,7 +52,7 @@ pub fn para_estrutura(v: &Valor, caminho: &str, vistos: &mut Vec<usize>) -> Res<
         Valor::Bool(b) => J::Bool(*b),
         Valor::Int(i) => J::Num(i.to_string()),
         Valor::Grande(g) => J::Num(g.to_string()),
-        Valor::Texto(t) => J::Texto(t.s.clone()),
+        Valor::Texto(t) => J::Texto(t.s.to_string()),
         Valor::Dec(x) => {
             if x.is_nan() || x.is_infinite() {
                 return Err(erro("G323", format!("{} é {}, que não pode ser representado em JSON.", caminho, display(v)?)));
@@ -94,7 +94,7 @@ pub fn para_estrutura(v: &Valor, caminho: &str, vistos: &mut Vec<usize>) -> Res<
                         let mut out = Vec::new();
                         for (k, x) in &itens {
                             let chave = match k {
-                                Valor::Texto(t) => t.s.clone(),
+                                Valor::Texto(t) => t.s.to_string(),
                                 Valor::Int(_) | Valor::Grande(_) | Valor::Dec(_) => display(k)?,
                                 _ => {
                                     return Err(erro(
@@ -228,8 +228,12 @@ struct Erro {
     pos: usize,
 }
 
+/// Lê os bytes do UTF-8 direto: tudo o que o leitor procura (aspas, barra, espaços, dígitos,
+/// pontuação) é ASCII, e esses bytes nunca aparecem no meio de um caractere multibyte. As
+/// posições são em bytes; só no erro viram posição em caracteres (como no Python).
 struct Leitor<'a> {
-    s: &'a [char],
+    s: &'a [u8],
+    txt: &'a str,
     prof: usize,
 }
 
@@ -243,15 +247,14 @@ enum Falhou {
 
 impl<'a> Leitor<'a> {
     fn ws(&self, mut i: usize) -> usize {
-        while i < self.s.len() && matches!(self.s[i], ' ' | '\t' | '\n' | '\r') {
+        while i < self.s.len() && matches!(self.s[i], b' ' | b'\t' | b'\n' | b'\r') {
             i += 1;
         }
         i
     }
 
     fn comeca(&self, i: usize, t: &str) -> bool {
-        let tc: Vec<char> = t.chars().collect();
-        i + tc.len() <= self.s.len() && self.s[i..i + tc.len()] == tc[..]
+        self.s[i..].starts_with(t.as_bytes())
     }
 
     /// scan_once: Err(Ok(pos)) = StopIteration(pos).
@@ -260,15 +263,15 @@ impl<'a> Leitor<'a> {
             return Err(Ok(i));
         }
         match self.s[i] {
-            '"' => self.texto(i + 1).map(|(t, f)| (Valor::texto(t), f)).map_err(Err),
-            '{' => self.objeto(i + 1).map_err(Err),
-            '[' => self.lista(i + 1).map_err(Err),
-            'n' if self.comeca(i, "null") => Ok((Valor::Nulo, i + 4)),
-            't' if self.comeca(i, "true") => Ok((Valor::Bool(true), i + 4)),
-            'f' if self.comeca(i, "false") => Ok((Valor::Bool(false), i + 5)),
-            'N' if self.comeca(i, "NaN") => Err(Err(Falhou::Constante("NaN"))),
-            'I' if self.comeca(i, "Infinity") => Err(Err(Falhou::Constante("Infinity"))),
-            '-' if self.comeca(i, "-Infinity") => Err(Err(Falhou::Constante("-Infinity"))),
+            b'"' => self.texto(i + 1).map(|(t, f)| (Valor::texto(t), f)).map_err(Err),
+            b'{' => self.objeto(i + 1).map_err(Err),
+            b'[' => self.lista(i + 1).map_err(Err),
+            b'n' if self.comeca(i, "null") => Ok((Valor::Nulo, i + 4)),
+            b't' if self.comeca(i, "true") => Ok((Valor::Bool(true), i + 4)),
+            b'f' if self.comeca(i, "false") => Ok((Valor::Bool(false), i + 5)),
+            b'N' if self.comeca(i, "NaN") => Err(Err(Falhou::Constante("NaN"))),
+            b'I' if self.comeca(i, "Infinity") => Err(Err(Falhou::Constante("Infinity"))),
+            b'-' if self.comeca(i, "-Infinity") => Err(Err(Falhou::Constante("-Infinity"))),
             _ => self.numero(i),
         }
     }
@@ -276,34 +279,34 @@ impl<'a> Leitor<'a> {
     fn numero(&self, inicio: usize) -> Result<(Valor, usize), Result<usize, Falhou>> {
         let s = self.s;
         let mut i = inicio;
-        if i < s.len() && s[i] == '-' {
+        if i < s.len() && s[i] == b'-' {
             i += 1;
             if i >= s.len() {
                 return Err(Ok(inicio));
             }
         }
-        if i < s.len() && ('1'..='9').contains(&s[i]) {
+        if i < s.len() && (b'1'..=b'9').contains(&s[i]) {
             i += 1;
             while i < s.len() && s[i].is_ascii_digit() {
                 i += 1;
             }
-        } else if i < s.len() && s[i] == '0' {
+        } else if i < s.len() && s[i] == b'0' {
             i += 1;
         } else {
             return Err(Ok(inicio));
         }
         let mut decimal = false;
-        if i + 1 < s.len() && s[i] == '.' && s[i + 1].is_ascii_digit() {
+        if i + 1 < s.len() && s[i] == b'.' && s[i + 1].is_ascii_digit() {
             i += 2;
             while i < s.len() && s[i].is_ascii_digit() {
                 i += 1;
             }
             decimal = true;
         }
-        if i < s.len() && (s[i] == 'e' || s[i] == 'E') {
+        if i < s.len() && (s[i] == b'e' || s[i] == b'E') {
             let salvo = i;
             i += 1;
-            if i < s.len() && (s[i] == '-' || s[i] == '+') {
+            if i < s.len() && (s[i] == b'-' || s[i] == b'+') {
                 i += 1;
             }
             let d0 = i;
@@ -316,9 +319,12 @@ impl<'a> Leitor<'a> {
                 i = salvo;
             }
         }
-        let texto: String = s[inicio..i].iter().collect();
+        let texto = &self.txt[inicio..i];
         let v = if decimal {
             Valor::Dec(texto.parse::<f64>().unwrap_or(f64::NAN))
+        } else if texto.len() <= 18 {
+            // até 18 dígitos (com o sinal) sempre cabe em i64: sem passar pelo BigInt
+            Valor::Int(texto.parse::<i64>().unwrap())
         } else {
             Valor::de_bigint(texto.parse::<num_bigint::BigInt>().unwrap())
         };
@@ -332,40 +338,40 @@ impl<'a> Leitor<'a> {
         let mut out = String::new();
         loop {
             let mut prox = fim;
-            let mut c = '\0';
+            let mut c = 0u8;
             while prox < n {
                 c = s[prox];
-                if c == '"' || c == '\\' {
+                if c == b'"' || c == b'\\' {
                     break;
                 }
-                if (c as u32) <= 0x1f {
+                if c <= 0x1f {
                     return Err(Falhou::Decodificacao(Erro { msg: "Invalid control character at", pos: prox }));
                 }
                 prox += 1;
             }
-            if prox >= n || (c != '"' && c != '\\') {
+            if prox >= n || (c != b'"' && c != b'\\') {
                 return Err(Falhou::Decodificacao(Erro { msg: "Unterminated string starting at", pos: comeco }));
             }
-            out.extend(&s[fim..prox]);
+            out.push_str(&self.txt[fim..prox]);
             prox += 1;
-            if c == '"' {
+            if c == b'"' {
                 return Ok((out, prox));
             }
             if prox == n {
                 return Err(Falhou::Decodificacao(Erro { msg: "Unterminated string starting at", pos: comeco }));
             }
             let e = s[prox];
-            if e != 'u' {
+            if e != b'u' {
                 fim = prox + 1;
                 let ch = match e {
-                    '"' => '"',
-                    '\\' => '\\',
-                    '/' => '/',
-                    'b' => '\u{08}',
-                    'f' => '\u{0c}',
-                    'n' => '\n',
-                    'r' => '\r',
-                    't' => '\t',
+                    b'"' => '"',
+                    b'\\' => '\\',
+                    b'/' => '/',
+                    b'b' => '\u{08}',
+                    b'f' => '\u{0c}',
+                    b'n' => '\n',
+                    b'r' => '\r',
+                    b't' => '\t',
                     _ => return Err(Falhou::Decodificacao(Erro { msg: "Invalid \\escape", pos: fim - 2 })),
                 };
                 out.push(ch);
@@ -376,9 +382,10 @@ impl<'a> Leitor<'a> {
                     return Err(Falhou::Decodificacao(Erro { msg: "Invalid \\uXXXX escape", pos: prox - 1 }));
                 }
                 let hex = |a: usize, b: usize| -> Option<u32> {
-                    let t: String = s[a..b].iter().collect();
-                    if t.chars().all(|c| c.is_ascii_hexdigit()) {
-                        u32::from_str_radix(&t, 16).ok()
+                    let t = &s[a..b];
+                    if t.iter().all(|c| c.is_ascii_hexdigit()) {
+                        // só dígitos hexadecimais ASCII: é UTF-8 válido
+                        u32::from_str_radix(std::str::from_utf8(t).ok()?, 16).ok()
                     } else {
                         None
                     }
@@ -387,7 +394,7 @@ impl<'a> Leitor<'a> {
                     return Err(Falhou::Decodificacao(Erro { msg: "Invalid \\uXXXX escape", pos: fim - 5 }));
                 };
                 prox = fim;
-                if (0xD800..=0xDBFF).contains(&cod) && fim + 6 < n && s[prox] == '\\' && s[prox + 1] == 'u' {
+                if (0xD800..=0xDBFF).contains(&cod) && fim + 6 < n && s[prox] == b'\\' && s[prox + 1] == b'u' {
                     let fim2 = fim + 6;
                     let Some(c2) = hex(prox + 2, fim2) else {
                         return Err(Falhou::Decodificacao(Erro { msg: "Invalid \\uXXXX escape", pos: fim2 - 5 }));
@@ -410,7 +417,7 @@ impl<'a> Leitor<'a> {
         let mut itens = Vec::new();
         let mut i = self.ws(inicio);
         let n = self.s.len();
-        if i < n && self.s[i] != ']' {
+        if i < n && self.s[i] != b']' {
             loop {
                 let (v, f) = match self.valor(i) {
                     Ok(x) => x,
@@ -419,20 +426,20 @@ impl<'a> Leitor<'a> {
                 };
                 itens.push(v);
                 i = self.ws(f);
-                if i < n && self.s[i] == ']' {
+                if i < n && self.s[i] == b']' {
                     break;
                 }
-                if i >= n || self.s[i] != ',' {
+                if i >= n || self.s[i] != b',' {
                     return Err(Falhou::Decodificacao(Erro { msg: "Expecting ',' delimiter", pos: i }));
                 }
                 let virgula = i;
                 i = self.ws(i + 1);
-                if i < n && self.s[i] == ']' {
+                if i < n && self.s[i] == b']' {
                     return Err(Falhou::Decodificacao(Erro { msg: "Illegal trailing comma before end of array", pos: virgula }));
                 }
             }
         }
-        if i >= n || self.s[i] != ']' {
+        if i >= n || self.s[i] != b']' {
             return Err(Falhou::Decodificacao(Erro { msg: "Expecting value", pos: i }));
         }
         self.prof -= 1;
@@ -447,14 +454,14 @@ impl<'a> Leitor<'a> {
         let mut m = MapaInterno::default();
         let mut i = self.ws(inicio);
         let n = self.s.len();
-        if i >= n || self.s[i] != '}' {
+        if i >= n || self.s[i] != b'}' {
             loop {
-                if i >= n || self.s[i] != '"' {
+                if i >= n || self.s[i] != b'"' {
                     return Err(Falhou::Decodificacao(Erro { msg: "Expecting property name enclosed in double quotes", pos: i }));
                 }
                 let (k, f) = self.texto(i + 1)?;
                 i = self.ws(f);
-                if i >= n || self.s[i] != ':' {
+                if i >= n || self.s[i] != b':' {
                     return Err(Falhou::Decodificacao(Erro { msg: "Expecting ':' delimiter", pos: i }));
                 }
                 i = self.ws(i + 1);
@@ -466,15 +473,15 @@ impl<'a> Leitor<'a> {
                 let t = Texto::novo(k);
                 m.por_chave(Chave::Texto(t.clone()), Valor::Texto(t), v);
                 i = self.ws(f);
-                if i < n && self.s[i] == '}' {
+                if i < n && self.s[i] == b'}' {
                     break;
                 }
-                if i >= n || self.s[i] != ',' {
+                if i >= n || self.s[i] != b',' {
                     return Err(Falhou::Decodificacao(Erro { msg: "Expecting ',' delimiter", pos: i }));
                 }
                 let virgula = i;
                 i = self.ws(i + 1);
-                if i < n && self.s[i] == '}' {
+                if i < n && self.s[i] == b'}' {
                     return Err(Falhou::Decodificacao(Erro { msg: "Illegal trailing comma before end of object", pos: virgula }));
                 }
             }
@@ -512,13 +519,12 @@ fn erro_decodificacao(chars: &[char], e: Erro) -> Falha {
 }
 
 pub fn decodificar(texto: &str) -> Res<Valor> {
-    let chars: Vec<char> = texto.chars().collect();
-    let mut l = Leitor { s: &chars, prof: 0 };
+    let mut l = Leitor { s: texto.as_bytes(), txt: texto, prof: 0 };
     let i = l.ws(0);
     let r = match l.valor(i) {
         Ok((v, f)) => {
             let fim = l.ws(f);
-            if fim != chars.len() {
+            if fim != texto.len() {
                 Err(Falhou::Decodificacao(Erro { msg: "Extra data", pos: fim }))
             } else {
                 return Ok(v);
@@ -528,7 +534,16 @@ pub fn decodificar(texto: &str) -> Res<Valor> {
         Err(Err(e)) => Err(e),
     };
     match r {
-        Err(Falhou::Decodificacao(e)) => Err(erro_decodificacao(&chars, e)),
+        Err(Falhou::Decodificacao(mut e)) => {
+            // posição em bytes -> em caracteres (as mensagens contam caracteres, como o Python)
+            let mut b = e.pos.min(texto.len());
+            while !texto.is_char_boundary(b) {
+                b -= 1;
+            }
+            e.pos = texto[..b].chars().count();
+            let chars: Vec<char> = texto.chars().collect();
+            Err(erro_decodificacao(&chars, e))
+        }
         Err(Falhou::Constante(c)) => Err(erro("G323", format!("JSON inválido: o valor {} não é permitido em JSON.", c))),
         Err(Falhou::Profundidade) => Err(erro("G323", "JSON aninhado demais.")),
         Ok(v) => Ok(v),

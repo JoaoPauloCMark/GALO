@@ -89,10 +89,7 @@ pub fn op_add(a: &Valor, b: &Valor) -> Res<Valor> {
             sem_estouro(x + y, x, y)
         }
         (Valor::Texto(x), Valor::Texto(y)) => {
-            let mut s = String::with_capacity(x.s.len() + y.s.len());
-            s.push_str(&x.s);
-            s.push_str(&y.s);
-            Ok(Valor::Texto(Rc::new(Texto { s, n: x.n + y.n })))
+            Ok(Valor::Texto(Rc::new(Texto { s: Cadeia::juntar(&x.s, &y.s), n: x.n + y.n })))
         }
         (Valor::Lista(x), Valor::Lista(y)) => {
             let mut v = x.itens.borrow().clone();
@@ -136,7 +133,7 @@ fn repetir_texto(t: &Texto, n: &Valor) -> Res<Valor> {
     if total > (1u128 << 34) {
         return Err(falha("G320", "Memória insuficiente para continuar a execução."));
     }
-    Ok(Valor::Texto(Rc::new(Texto { s: t.s.repeat(k as usize), n: t.n * k as usize })))
+    Ok(Valor::Texto(Rc::new(Texto { s: t.s.repeat(k as usize).into(), n: t.n * k as usize })))
 }
 
 pub fn op_mul(a: &Valor, b: &Valor) -> Res<Valor> {
@@ -609,6 +606,7 @@ pub fn index_set(obj: &Valor, idx: &Valor, valor: Valor) -> Res<()> {
         Valor::Lista(l) => {
             let n = l.itens.borrow().len();
             let i = position(n, idx, "lista", true)?;
+            l.recebe(&valor);
             let antigo = std::mem::replace(&mut l.itens.borrow_mut()[i], valor);
             drop(antigo);
             Ok(())
@@ -628,14 +626,15 @@ pub fn index_set(obj: &Valor, idx: &Valor, valor: Valor) -> Res<()> {
 pub fn make_iter(v: &Valor, dois: bool) -> Res<Valor> {
     let it = match v {
         Valor::Lista(l) => {
-            let itens = l.itens.borrow().clone();
+            let itens = match l.itens.try_borrow_mut() {
+                Ok(mut i) => i.instantaneo(),
+                // emprestada em outro lugar (não deveria acontecer): copia, como antes
+                Err(_) => Rc::new(l.itens.borrow().to_vec()),
+            };
             if dois {
-                Iterador::Pares {
-                    itens: itens.into_iter().enumerate().map(|(i, x)| (Valor::Int(i as i64 + 1), x)).collect(),
-                    pos: 0,
-                }
+                Iterador::ListaPares { itens, pos: 0 }
             } else {
-                Iterador::Itens { itens, pos: 0 }
+                Iterador::Lista { itens, pos: 0 }
             }
         }
         Valor::Texto(t) => {
@@ -783,6 +782,20 @@ pub fn proximo(it: &mut Iterador) -> Res<Proximo> {
             *pos += 1;
             Proximo::Um(v)
         }
+        Iterador::Lista { itens, pos } => match itens.get(*pos) {
+            Some(v) => {
+                *pos += 1;
+                Proximo::Um(v.clone())
+            }
+            None => Proximo::Fim,
+        },
+        Iterador::ListaPares { itens, pos } => match itens.get(*pos) {
+            Some(v) => {
+                *pos += 1;
+                Proximo::Dois(Valor::Int(*pos as i64), v.clone())
+            }
+            None => Proximo::Fim,
+        },
         Iterador::Pares { itens, pos } => {
             if *pos >= itens.len() {
                 return Ok(Proximo::Fim);

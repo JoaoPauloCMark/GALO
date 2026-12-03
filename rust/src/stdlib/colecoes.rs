@@ -34,6 +34,7 @@ pub fn registrar(r: &mut Registro) {
 
 fn adicionar(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("adicionar", 1, &a[0])?;
+    l.recebe(&a[1]);
     l.itens.borrow_mut().push(a[1].clone());
     Ok(Valor::Nulo)
 }
@@ -47,6 +48,7 @@ fn inserir(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
         return Err(erro("G304", format!("Não é possível inserir na posição {}: as posições válidas vão de 1 a {}.", p, n + 1)));
     }
     let i = p.to_usize().unwrap() - 1;
+    l.recebe(&a[2]);
     l.itens.borrow_mut().insert(i, a[2].clone());
     Ok(Valor::Nulo)
 }

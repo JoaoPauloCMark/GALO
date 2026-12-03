@@ -732,24 +732,39 @@ impl Vm {
                     pc = arg;
                 }
                 op::FOR_ITER => {
-                    // caminho rápido: faixa de inteiros, com o STORE_LOCAL seguinte embutido
+                    // caminhos rápidos: faixa de inteiros e lista, com o STORE_LOCAL seguinte embutido
                     if let Valor::Iter(it) = self.topo() {
-                        if let Iterador::Faixa { atual, fim, passo, acabou } = &mut **it {
-                            if !*acabou && (if *passo > 0 { *atual <= *fim } else { *atual >= *fim }) {
-                                let v = *atual;
-                                match atual.checked_add(*passo) {
-                                    Some(n) => *atual = n,
-                                    None => *acabou = true,
-                                }
-                                if *ins.get_unchecked(pc) == op::STORE_LOCAL {
-                                    let local = *ins.get_unchecked(pc + 1) as usize;
-                                    pc += 2;
-                                    atribuir(self.em(base + local), Valor::Int(v));
+                        let proximo = match &mut **it {
+                            Iterador::Faixa { atual, fim, passo, acabou } => {
+                                if !*acabou && (if *passo > 0 { *atual <= *fim } else { *atual >= *fim }) {
+                                    let v = *atual;
+                                    match atual.checked_add(*passo) {
+                                        Some(n) => *atual = n,
+                                        None => *acabou = true,
+                                    }
+                                    Some(Valor::Int(v))
                                 } else {
-                                    self.empilhar(Valor::Int(v));
+                                    None
                                 }
-                                continue;
                             }
+                            Iterador::Lista { itens, pos } => match itens.get(*pos) {
+                                Some(v) => {
+                                    *pos += 1;
+                                    Some(v.clone())
+                                }
+                                None => None,
+                            },
+                            _ => None,
+                        };
+                        if let Some(v) = proximo {
+                            if *ins.get_unchecked(pc) == op::STORE_LOCAL {
+                                let local = *ins.get_unchecked(pc + 1) as usize;
+                                pc += 2;
+                                atribuir(self.em(base + local), v);
+                            } else {
+                                self.empilhar(v);
+                            }
+                            continue;
                         }
                     }
                     let r = match self.topo() {
@@ -903,15 +918,26 @@ impl Vm {
                             }
                             carregar!();
                         }
-                        Valor::Nativa(nat) => {
-                            let nat = nat.clone();
+                        Valor::Nativa(_) => {
+                            // tira a função e os argumentos da pilha movendo os bytes (sem clonar a
+                            // função nem passar pelo Drain): a pilha acaba em fnpos
+                            let l = self.pilha.len();
+                            let k = l - fnpos - 1;
                             let mut args = self.args_livres.pop().unwrap_or_default();
-                            args.extend(self.pilha.drain(fnpos + 1..));
-                            self.encolher(fnpos);
+                            args.reserve(k);
+                            let p = self.pilha.as_mut_ptr();
+                            let nat = match p.add(fnpos).read() {
+                                Valor::Nativa(x) => x,
+                                _ => std::hint::unreachable_unchecked(),
+                            };
+                            std::ptr::copy_nonoverlapping(p.add(fnpos + 1), args.as_mut_ptr(), k);
+                            args.set_len(k);
+                            self.pilha.set_len(fnpos);
                             self.frames.get_unchecked_mut(fi).pc = pc;
-                            let r = match check_native_arity(&nat, n) {
-                                Ok(()) => (nat.fun)(self, &args),
-                                Err(e) => Err(e),
+                            let r = if n < nat.min_args || nat.max_args.map_or(false, |m| n > m) {
+                                check_native_arity(&nat, n).map(|()| Valor::Nulo)
+                            } else {
+                                (nat.fun)(self, &args)
                             };
                             args.clear();
                             if args.capacity() <= 64 && self.args_livres.len() < 64 {
@@ -1007,6 +1033,7 @@ impl Vm {
                     let i = self.pop();
                     let obj = self.pop();
                     if let (Valor::Lista(l), Valor::Int(k)) = (&obj, &i) {
+                        l.recebe(&v);
                         let mut itens = l.itens.borrow_mut();
                         if *k > 0 && (*k as usize) <= itens.len() {
                             let antigo = std::mem::replace(&mut itens[*k as usize - 1], v);

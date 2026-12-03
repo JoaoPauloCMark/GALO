@@ -135,6 +135,9 @@ impl Vivo {
         }
         match self {
             Vivo::Lista(l) => match l.itens.try_borrow() {
+                // um 'para cada' ainda percorre estes itens: as referências deles também são do
+                // laço, e não só da lista; fica vivo, como quando o conteúdo está emprestado
+                Ok(itens) if itens.compartilhado() => false,
                 Ok(itens) => {
                     for v in itens.iter() {
                         valor(v, f);
@@ -196,7 +199,7 @@ impl Vivo {
         match self {
             Vivo::Lista(l) => {
                 if let Ok(mut itens) = l.itens.try_borrow_mut() {
-                    lixo.extend(std::mem::take(&mut *itens));
+                    lixo.extend(std::mem::take(&mut **itens));
                 }
             }
             Vivo::Mapa(m) => {

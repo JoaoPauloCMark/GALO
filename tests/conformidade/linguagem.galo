@@ -61,3 +61,23 @@ tente
 capture e2
     mostre e2.mensagem, e2.dado
 fim
+# 'para cada' percorre um instantâneo da lista: mudanças dentro do laço não alteram as voltas
+defina lista_mutante como [1, 2, 3]
+para cada item_m em lista_mutante faça
+    adicionar(lista_mutante, item_m * 10)
+    se item_m == 2 então
+        lista_mutante[1] = 0
+    fim
+fim
+mostre lista_mutante
+defina lista_limpa como [5, 6, 7]
+para cada pos_l, item_l em lista_limpa faça
+    limpar(lista_limpa)
+    mostre pos_l, item_l, lista_limpa
+fim
+# chaves de mapa, em mapas pequenos e grandes: 1 e 1.0 são a mesma chave; verdadeiro e 1 não
+defina chaves_m como {}
+para cada chave_m em [1, 1.0, verdadeiro, "1", nulo, 2.5, 3, 4, 5, 6, 7, 8, 9, 10] faça
+    chaves_m[chave_m] = tipo(chave_m)
+fim
+mostre tamanho(chaves_m), chaves_m[1], chaves_m[verdadeiro], remover_chave(chaves_m, 1.0), tamanho(chaves_m), 1 em chaves_m

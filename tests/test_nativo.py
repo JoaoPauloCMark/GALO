@@ -409,5 +409,168 @@ class TestBytecodeNativo(unittest.TestCase):
         self.assertEqual(derrubados, [])
 
 
+SERVIDOR_DE_MEDICAO = """defina app como criar_servidor()
+defina contagem como 0
+app.get("/dados", função(pedido)
+    contagem += 1
+    retorne "GALO-HTTP-OK"
+fim)
+app.get("/total", função(pedido)
+    retorne contagem
+fim)
+app.get("/parar", função(pedido)
+    app.parar()
+    retorne "tchau"
+fim)
+app.iniciar(inteiro(variável_ambiente("PORTA")))
+mostre "encerrado com", contagem
+"""
+
+
+@unittest.skipUnless(DISPONIVEL, "o executável nativo (rust/target/release/galo) não foi compilado")
+class TestServidorNativo(unittest.TestCase):
+    """O servidor HTTP nativo atende conexões novas sem espera e encerra direito sob carga."""
+
+    def setUp(self):
+        import socket
+        import time
+
+        self._pasta = tempfile.TemporaryDirectory()
+        programa = os.path.join(self._pasta.name, "servidor.galo")
+        with open(programa, "w", encoding="utf-8") as f:
+            f.write(SERVIDOR_DE_MEDICAO)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.porta = s.getsockname()[1]
+        self.proc = subprocess.Popen([GALO_RUST, "executar", programa], env=dict(os.environ, PORTA=str(self.porta)),
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+        limite = time.time() + 15
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", self.porta), timeout=0.2).close()
+                break
+            except OSError:
+                if self.proc.poll() is not None or time.time() > limite:
+                    self.fail("o servidor nativo não abriu a porta")
+                time.sleep(0.05)
+
+    def tearDown(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait(timeout=10)
+        self.proc.stdout.close()
+        self._pasta.cleanup()
+
+    def _get(self, caminho, conexao=None):
+        import http.client
+
+        c = conexao or http.client.HTTPConnection("127.0.0.1", self.porta, timeout=10)
+        c.request("GET", caminho, headers={} if conexao else {"Connection": "close"})
+        r = c.getresponse()
+        corpo = r.read()
+        if conexao is None:
+            c.close()
+        return r.status, corpo
+
+    def _parar(self):
+        self.assertEqual(self._get("/parar"), (200, b"tchau"))
+        return self.proc.wait(timeout=10), self.proc.stdout.read().strip()
+
+    def test_conexoes_novas_atendidas_sem_espera(self):
+        # A 0.3.0 consultava o ouvinte e dormia 5 ms com a fila vazia: cada conexão nova de um
+        # cliente sequencial esperava ~5 ms (no Windows, ~15 ms). Sem a espera, fica bem abaixo de 1 ms.
+        import statistics
+        import time
+
+        tempos = []
+        for i in range(35):
+            t0 = time.perf_counter()
+            self.assertEqual(self._get("/dados"), (200, b"GALO-HTTP-OK"))
+            if i >= 5:
+                tempos.append((time.perf_counter() - t0) * 1000)
+        self.assertLess(statistics.median(tempos), 3.0, f"latência por conexão nova (ms): {sorted(tempos)}")
+        self.assertEqual(self._parar(), (0, "encerrado com 35"))
+
+    def test_carga_concorrente_e_parada(self):
+        import http.client
+        import threading
+        import time
+
+        erros, feitos, trava = [], [0], threading.Lock()
+
+        def cliente(i):
+            manter = i % 2 == 0
+            con = http.client.HTTPConnection("127.0.0.1", self.porta, timeout=20) if manter else None
+            try:
+                for _ in range(40):
+                    status, corpo = self._get("/dados", con)
+                    if (status, corpo) != (200, b"GALO-HTTP-OK"):
+                        erros.append((i, status, corpo))
+                    else:
+                        with trava:
+                            feitos[0] += 1
+            except Exception as e:  # noqa: BLE001 — o teste só junta as falhas
+                erros.append((i, repr(e)))
+            finally:
+                if con:
+                    con.close()
+
+        threads = [threading.Thread(target=cliente, args=(i,)) for i in range(16)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=60)
+        self.assertEqual(erros, [])
+        self.assertEqual(feitos[0], 16 * 40)
+        self.assertEqual(self._get("/total"), (200, str(16 * 40).encode()))
+        # as threads de conexão ociosas não podem segurar o encerramento
+        t0 = time.time()
+        self.assertEqual(self._parar(), (0, f"encerrado com {16 * 40}"))
+        self.assertLess(time.time() - t0, 5)
+
+
+CICLOS = {
+    # listas e mapas criados só com valores simples ficam fora do registro do coletor até
+    # receberem um contêiner: cada caminho que põe um contêiner precisa registrá-los
+    "adicionar": "defina a como []\n    adicionar(a, a)",
+    "inserir": 'defina a como ["x"]\n    inserir(a, 1, a)',
+    "indice": "defina a como [1, 2]\n    defina b como [a]\n    a[1] = b",
+    "literal": 'defina a como [0]\n    defina b como [a, "t"]\n    a[1] = b',
+    "mapa": 'defina m como {}\n    m["eu"] = [m]',
+    "campo": 'defina m como {"a": 1}\n    m.a = [m]',
+    "funcao": "defina guarda como []\n    defina f como função() retorne guarda fim\n    adicionar(guarda, f)",
+}
+
+
+@unittest.skipUnless(DISPONIVEL and hasattr(os, "wait4"), "precisa do executável nativo e de os.wait4")
+class TestColetorNativo(unittest.TestCase):
+    """Ciclos inalcançáveis são recolhidos: a memória não cresce com o número de ciclos criados."""
+
+    def _pico(self, pasta, corpo, coletar=True):
+        programa = os.path.join(pasta, "ciclos.galo")
+        with open(programa, "w", encoding="utf-8") as f:
+            f.write(f"para cada i em intervalo(1, 200000) faça\n    {corpo}\nfim\nmostre \"ok\"\n")
+        env = dict(os.environ)
+        if not coletar:
+            env["GALO_COLETOR_LIMIAR"] = "1000000000"  # a coleta nunca chega a rodar
+        p = subprocess.Popen([GALO_RUST, "executar", programa], env=env, stdout=subprocess.PIPE)
+        saida = p.stdout.read()
+        p.stdout.close()
+        _, status, uso = os.wait4(p.pid, 0)
+        p.returncode = os.waitstatus_to_exitcode(status)  # o Popen não viu o wait4
+        self.assertEqual((p.returncode, saida.strip()), (0, b"ok"))
+        return uso.ru_maxrss  # KiB no Linux, bytes no macOS: só comparamos entre si
+
+    def test_ciclos_sao_recolhidos(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            base = self._pico(pasta, 'defina a como [1, "dois", 3.0]')
+            for nome, corpo in CICLOS.items():
+                with self.subTest(nome):
+                    com = self._pico(pasta, corpo) - base
+                    sem = self._pico(pasta, corpo, coletar=False) - base
+                    # sem coleta, 200 mil ciclos ocupam dezenas de MiB; com coleta, quase nada
+                    self.assertLess(com, sem * 0.5, f"crescimento com coleta {com}, sem coleta {sem}")
+
+
 if __name__ == "__main__":
     unittest.main()

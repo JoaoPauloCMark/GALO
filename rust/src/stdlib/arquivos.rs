@@ -76,7 +76,11 @@ fn ler_arquivo(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 
 fn ler_linhas(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let s = ler(vm, "ler_arquivo", a)?;
-    Ok(Valor::lista(crate::nomes::py_splitlines(&s).into_iter().map(Valor::texto).collect()))
+    let linhas = crate::nomes::py_splitlines(&s);
+    if s.is_ascii() {
+        return Ok(Valor::lista(linhas.into_iter().map(|l| Valor::Texto(Texto::de_ascii(l))).collect()));
+    }
+    Ok(Valor::lista(linhas.into_iter().map(Valor::texto).collect()))
 }
 
 fn para_disco(s: &str) -> std::borrow::Cow<'_, str> {

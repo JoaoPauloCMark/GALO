@@ -304,7 +304,17 @@ tradução direta do de referência (mesmos tokens, mesma AST, mesmas mensagens)
 * **Valores** de 16 bytes (`enum` do Rust). Inteiros de 64 bits e decimais não usam memória
   própria; inteiros maiores passam para precisão arbitrária, como no Python. Textos, listas,
   mapas e registros usam contagem de referências. Um **coletor de ciclos** (exclusão por
-  tentativa, como o do CPython) libera estruturas que apontam para si mesmas.
+  tentativa, como o do CPython) libera estruturas que apontam para si mesmas. Ele só acompanha
+  listas e mapas que guardam algum contêiner (lista, mapa, registro, função...): os que têm só
+  valores simples não podem formar ciclo, ficam fora do registro e são liberados na hora; entram
+  quando recebem um contêiner (`Lista::recebe`, `Mapa::recebe`).
+* **Textos curtos sem alocação extra:** até 22 bytes ficam dentro do próprio `Texto` (`Cadeia`);
+  um texto curto custa uma alocação só.
+* **Mapas pequenos sem tabela hash:** as entradas ficam em ordem de inserção; até 8 entradas a
+  busca percorre a lista (mais rápido que calcular o hash), e a partir da 9ª há um índice.
+* **`para cada` sem cópia:** o laço percorre um instantâneo da lista, como na referência, mas
+  em vez de copiar a lista compartilha o vetor dela (`Itens`); só uma escrita na lista *durante*
+  o laço faz a cópia.
 * **Uma pilha de valores** para todas as chamadas: cada quadro guarda onde começam as suas
   variáveis, e chamada e retorno trocam de quadro sem sair do laço principal.
 * **Pilha sem conferências, com segurança.** Na primeira execução de cada código, uma análise
@@ -319,7 +329,10 @@ tradução direta do de referência (mesmos tokens, mesma AST, mesmas mensagens)
   registro; variáveis globais por posição.
 * **Ctrl+C e coleta** são conferidos num único indicador, nos desvios para trás e nas chamadas.
 * **Servidor web:** uma *thread* por conexão (HTTP/1.1 com *keep-alive*) entrega os pedidos à
-  *thread* da VM, que executa o código GALO de um pedido por vez.
+  *thread* da VM, que executa o código GALO de um pedido por vez. O aceite é bloqueante (acorda
+  assim que chega uma conexão; para encerrar, o servidor liga `parar` e conecta em si mesmo), e as
+  *threads* de conexão são reaproveitadas: quem termina uma conexão fica ociosa (até 64, por até
+  60 s) esperando a próxima, porque criar uma *thread* custa mais que o resto de um pedido simples.
 
 ## Biblioteca padrão
 

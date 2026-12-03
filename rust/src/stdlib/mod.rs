@@ -314,6 +314,11 @@ pub fn parse_number(s: &str) -> Option<Valor> {
         b'+' | b'-' => (&s[..1], &s[1..]),
         _ => ("", s),
     };
+    // caminho rápido (o caso comum, ex. campos de CSV): só dígitos ASCII, até 18, cabe em i64
+    if !corpo.is_empty() && corpo.len() <= 18 && corpo.bytes().all(|b| b.is_ascii_digit()) {
+        let n = corpo.bytes().fold(0i64, |n, b| n * 10 + (b - b'0') as i64);
+        return Some(Valor::Int(if sinal == "-" { -n } else { n }));
+    }
     if eh_digitos_com_sublinhado(corpo) {
         let limpo: String = corpo.chars().filter(|c| *c != '_').collect();
         let n: num_bigint::BigInt = limpo.parse().ok()?;

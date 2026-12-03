@@ -51,7 +51,7 @@ fn variavel_ambiente(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     if nome.s.is_empty() || nome.s.contains('=') || nome.s.contains('\0') {
         return Ok(padrao);
     }
-    match std::env::var_os(&nome.s) {
+    match std::env::var_os(nome.s.as_str()) {
         Some(v) => Ok(Valor::texto(v.to_string_lossy().into_owned())),
         None => Ok(padrao),
     }

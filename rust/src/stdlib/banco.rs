@@ -69,7 +69,7 @@ fn para_sql(v: &Valor, posicao: &str) -> Res<SqlValor> {
         Valor::Int(i) => SqlValor::Integer(*i),
         Valor::Grande(_) => return Err(erro_sql("Python int too large to convert to SQLite INTEGER")),
         Valor::Dec(x) => SqlValor::Real(*x),
-        Valor::Texto(t) => SqlValor::Text(t.s.clone()),
+        Valor::Texto(t) => SqlValor::Text(t.s.to_string()),
         Valor::Bool(b) => SqlValor::Integer(*b as i64),
         _ => {
             return Err(erro_s(
@@ -162,7 +162,7 @@ fn valor_de(v: ValueRef) -> Valor {
 }
 
 fn executar_sql(banco: &mut Banco, fname: &str, sql: &Valor, p: Option<&Valor>, so_um: bool) -> Res<Resultado> {
-    let sql = exige_texto(fname, 1, sql)?.s.clone();
+    let sql = exige_texto(fname, 1, sql)?.s.to_string();
     let Some(conn) = banco.conn.as_ref() else {
         return Err(erro("G324", "O banco de dados já foi fechado."));
     };
@@ -254,7 +254,7 @@ fn com_banco<T>(o: &Rc<Objeto>, f: impl FnOnce(&mut Banco) -> Res<T>) -> Res<T> 
 }
 
 fn abrir_banco(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
-    let caminho = exige_texto("abrir_banco", 1, &a[0])?.s.clone();
+    let caminho = exige_texto("abrir_banco", 1, &a[0])?.s.to_string();
     let real = if [":memória:", ":memoria:", ":memory:"].contains(&caminho.as_str()) {
         ":memory:".to_string()
     } else {
@@ -273,7 +273,7 @@ fn abrir_banco(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
         Ok(Valor::Int(r.rowcount.max(0)))
     });
     objeto_metodo(&obj, "executar_script", 1, Some(1), Some("nulo"), "Executa vários comandos SQL separados por ';' (sem parâmetros).", |_vm, o, a| {
-        let sql = exige_texto("executar_script", 1, &a[0])?.s.clone();
+        let sql = exige_texto("executar_script", 1, &a[0])?.s.to_string();
         com_banco(o, |b| {
             let Some(conn) = b.conn.as_ref() else {
                 return Err(erro("G324", "O banco de dados já foi fechado."));

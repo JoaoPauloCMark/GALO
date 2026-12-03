@@ -29,8 +29,141 @@ pub fn novo_hashmap<K, V>() -> Mapa_<K, V> {
 
 // ---------------------------------------------------------------- texto
 
+/// Bytes que cabem dentro da própria `Cadeia`, sem alocação separada.
+const CURTA: usize = 22;
+
+/// Conteúdo de um texto. Os curtos (até 22 bytes: palavras, chaves de mapa, campos de CSV) ficam
+/// dentro da estrutura, e o texto inteiro custa uma alocação só (a do `Rc`); os longos ficam
+/// numa caixa. Ocupa 24 bytes, como uma `String`. Para ler, é um `str` (`Deref`).
+#[derive(Clone)]
+pub enum Cadeia {
+    Curta { tamanho: u8, bytes: [u8; CURTA] },
+    Longa(Box<str>),
+}
+
+impl Cadeia {
+    #[inline]
+    pub fn de(s: &str) -> Cadeia {
+        if s.len() <= CURTA {
+            let mut bytes = [0u8; CURTA];
+            bytes[..s.len()].copy_from_slice(s.as_bytes());
+            Cadeia::Curta { tamanho: s.len() as u8, bytes }
+        } else {
+            Cadeia::Longa(s.into())
+        }
+    }
+    /// `a + b` sem passar por uma `String` quando o resultado é curto.
+    pub fn juntar(a: &str, b: &str) -> Cadeia {
+        let t = a.len() + b.len();
+        if t <= CURTA {
+            let mut bytes = [0u8; CURTA];
+            bytes[..a.len()].copy_from_slice(a.as_bytes());
+            bytes[a.len()..t].copy_from_slice(b.as_bytes());
+            Cadeia::Curta { tamanho: t as u8, bytes }
+        } else {
+            let mut s = String::with_capacity(t);
+            s.push_str(a);
+            s.push_str(b);
+            Cadeia::Longa(s.into_boxed_str())
+        }
+    }
+    #[inline]
+    pub fn as_str(&self) -> &str {
+        match self {
+            // SAFETY: os bytes vieram de um &str inteiro (UTF-8 válido)
+            Cadeia::Curta { tamanho, bytes } => unsafe { std::str::from_utf8_unchecked(bytes.get_unchecked(..*tamanho as usize)) },
+            Cadeia::Longa(b) => b,
+        }
+    }
+    /// Cópia como `String` (método próprio: mais direto que o `ToString` via `Display`).
+    #[allow(clippy::inherent_to_string_shadow_display)]
+    #[inline]
+    pub fn to_string(&self) -> String {
+        self.as_str().to_owned()
+    }
+}
+
+impl From<String> for Cadeia {
+    #[inline]
+    fn from(s: String) -> Cadeia {
+        if s.len() <= CURTA {
+            Cadeia::de(&s)
+        } else {
+            Cadeia::Longa(s.into_boxed_str())
+        }
+    }
+}
+
+impl std::ops::Deref for Cadeia {
+    type Target = str;
+    #[inline(always)]
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl AsRef<str> for Cadeia {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl std::borrow::Borrow<str> for Cadeia {
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl PartialEq for Cadeia {
+    #[inline]
+    fn eq(&self, o: &Cadeia) -> bool {
+        self.as_str() == o.as_str()
+    }
+}
+impl Eq for Cadeia {}
+impl PartialEq<str> for Cadeia {
+    fn eq(&self, o: &str) -> bool {
+        self.as_str() == o
+    }
+}
+impl PartialEq<&str> for Cadeia {
+    fn eq(&self, o: &&str) -> bool {
+        self.as_str() == *o
+    }
+}
+impl PartialEq<String> for Cadeia {
+    fn eq(&self, o: &String) -> bool {
+        self.as_str() == o.as_str()
+    }
+}
+impl PartialOrd for Cadeia {
+    fn partial_cmp(&self, o: &Cadeia) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Cadeia {
+    fn cmp(&self, o: &Cadeia) -> std::cmp::Ordering {
+        self.as_str().cmp(o.as_str())
+    }
+}
+impl Hash for Cadeia {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        self.as_str().hash(h)
+    }
+}
+impl std::fmt::Display for Cadeia {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+impl std::fmt::Debug for Cadeia {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
 pub struct Texto {
-    pub s: String,
+    pub s: Cadeia,
     /// Quantidade de caracteres (código Unicode).
     pub n: usize,
 }
@@ -38,10 +171,16 @@ pub struct Texto {
 impl Texto {
     pub fn novo(s: String) -> Rc<Texto> {
         let n = if s.is_ascii() { s.len() } else { s.chars().count() };
-        Rc::new(Texto { s, n })
+        Rc::new(Texto { s: Cadeia::from(s), n })
     }
     pub fn de(s: &str) -> Rc<Texto> {
-        Texto::novo(s.to_string())
+        let n = if s.is_ascii() { s.len() } else { s.chars().count() };
+        Rc::new(Texto { s: Cadeia::de(s), n })
+    }
+    /// Pedaço de um texto que já se sabe ASCII: não precisa recontar os caracteres.
+    pub fn de_ascii(s: &str) -> Rc<Texto> {
+        debug_assert!(s.is_ascii());
+        Rc::new(Texto { s: Cadeia::de(s), n: s.len() })
     }
     pub fn ascii(&self) -> bool {
         self.n == self.s.len()
@@ -142,7 +281,80 @@ impl Spec {
 // ---------------------------------------------------------------- coleções
 
 pub struct Lista {
-    pub itens: RefCell<Vec<Valor>>,
+    pub itens: RefCell<Itens>,
+    /// Já está no registro do coletor de ciclos? Uma lista só de valores simples (textos,
+    /// números...) não aponta para nenhum contêiner e não pode fazer parte de um ciclo: fica fora
+    /// do registro (que a seguraria até a próxima coleta) e é liberada na hora. Ela entra quando
+    /// recebe um contêiner (`Lista::recebe`).
+    rastreada: Cell<bool>,
+}
+
+impl Lista {
+    /// Chamar ao pôr `v` na lista (adicionar, inserir, lista[i] = v).
+    #[inline]
+    pub fn recebe(self: &Rc<Lista>, v: &Valor) {
+        if !self.rastreada.get() && v.eh_conteiner() {
+            self.rastreada.set(true);
+            crate::coletor::rastrear_lista(self);
+        }
+    }
+}
+
+/// Os itens de uma lista, com cópia sob demanda. O `para cada` percorre um instantâneo da lista
+/// (mudanças dentro do laço não alteram as voltas). Em vez de copiar a lista inteira no começo,
+/// o laço passa o vetor para um `Rc` compartilhado (uma vez) e guarda uma referência; só uma
+/// escrita *durante* o laço faz a cópia (`Rc::make_mut` no `DerefMut`). Listas que nunca são
+/// percorridas ficam com o vetor solto, sem a alocação do `Rc`. Ler é igual a ler o `Vec`.
+pub enum Itens {
+    Proprio(Vec<Valor>),
+    Compartilhado(Rc<Vec<Valor>>),
+}
+
+impl Default for Itens {
+    fn default() -> Itens {
+        Itens::Proprio(Vec::new())
+    }
+}
+
+impl Itens {
+    pub fn novo(v: Vec<Valor>) -> Itens {
+        Itens::Proprio(v)
+    }
+    /// Instantâneo para percorrer (não copia os itens).
+    pub fn instantaneo(&mut self) -> Rc<Vec<Valor>> {
+        if let Itens::Proprio(v) = self {
+            *self = Itens::Compartilhado(Rc::new(std::mem::take(v)));
+        }
+        match self {
+            Itens::Compartilhado(rc) => rc.clone(),
+            Itens::Proprio(_) => unreachable!(),
+        }
+    }
+    /// Algum laço ainda percorre este mesmo vetor?
+    pub fn compartilhado(&self) -> bool {
+        matches!(self, Itens::Compartilhado(rc) if Rc::strong_count(rc) > 1)
+    }
+}
+
+impl std::ops::Deref for Itens {
+    type Target = Vec<Valor>;
+    #[inline(always)]
+    fn deref(&self) -> &Vec<Valor> {
+        match self {
+            Itens::Proprio(v) => v,
+            Itens::Compartilhado(rc) => rc,
+        }
+    }
+}
+
+impl std::ops::DerefMut for Itens {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut Vec<Valor> {
+        match self {
+            Itens::Proprio(v) => v,
+            Itens::Compartilhado(rc) => Rc::make_mut(rc),
+        }
+    }
 }
 
 /// Chave normalizada de mapa: `1` e `1.0` são a mesma chave; `verdadeiro` e `1` não.
@@ -181,6 +393,10 @@ pub fn chave_de(v: &Valor) -> Option<Chave> {
     })
 }
 
+/// Entradas na ordem de inserção. Acima de `MAPA_PEQUENO` entradas há também um índice hash
+/// (chave normalizada -> posição); até lá, a busca percorre as entradas, o que é mais rápido que
+/// calcular o hash e poupa a tabela (a maioria dos mapas é pequena: um objeto JSON, um registro
+/// de banco, as opções de uma função).
 #[derive(Default)]
 pub struct MapaInterno {
     entradas: Vec<Option<(Valor, Valor)>>,
@@ -188,15 +404,41 @@ pub struct MapaInterno {
     vivos: usize,
 }
 
+const MAPA_PEQUENO: usize = 8;
+
+/// A chave guardada `v` é a chave normalizada `c`? (a mesma regra do índice: `chave_de(v) == c`)
+#[inline]
+fn chave_igual(c: &Chave, v: &Valor) -> bool {
+    match (c, v) {
+        (Chave::Texto(a), Valor::Texto(b)) => Rc::ptr_eq(a, b) || a.s == b.s,
+        (Chave::Texto(_), _) | (_, Valor::Texto(_)) => false,
+        (Chave::Int(a), Valor::Int(b)) => a == b,
+        _ => chave_de(v).as_ref() == Some(c),
+    }
+}
+
 impl MapaInterno {
-    fn idx(&mut self) -> &mut Mapa_<Chave, usize> {
-        self.indice.get_or_insert_with(novo_hashmap)
+    /// Posição da entrada viva com a chave `k`.
+    fn posicao(&self, k: &Chave) -> Option<usize> {
+        match &self.indice {
+            Some(ix) => ix.get(k).copied(),
+            None => self.entradas.iter().position(|e| matches!(e, Some((kv, _)) if chave_igual(k, kv))),
+        }
+    }
+    fn criar_indice(&mut self) {
+        let mut ix = novo_hashmap();
+        for (i, e) in self.entradas.iter().enumerate() {
+            if let Some((k, _)) = e {
+                ix.insert(chave_de(k).unwrap(), i);
+            }
+        }
+        self.indice = Some(ix);
     }
     pub fn len(&self) -> usize {
         self.vivos
     }
     pub fn obter_chave(&self, k: &Chave) -> Option<&Valor> {
-        let i = *self.indice.as_ref()?.get(k)?;
+        let i = self.posicao(k)?;
         self.entradas[i].as_ref().map(|e| &e.1)
     }
     pub fn obter(&self, k: &Valor) -> Option<Valor> {
@@ -205,13 +447,13 @@ impl MapaInterno {
     }
     pub fn contem(&self, k: &Valor) -> bool {
         match chave_de(k) {
-            Some(c) => self.indice.as_ref().map_or(false, |i| i.contains_key(&c)),
+            Some(c) => self.posicao(&c).is_some(),
             None => false,
         }
     }
     /// Grava sem validar a chave (a chave já foi normalizada).
     pub fn por_chave(&mut self, c: Chave, k: Valor, v: Valor) {
-        if let Some(&i) = self.idx().get(&c) {
+        if let Some(i) = self.posicao(&c) {
             if let Some(e) = self.entradas[i].as_mut() {
                 e.1 = v;
                 return;
@@ -219,12 +461,21 @@ impl MapaInterno {
         }
         let i = self.entradas.len();
         self.entradas.push(Some((k, v)));
-        self.idx().insert(c, i);
         self.vivos += 1;
+        match &mut self.indice {
+            Some(ix) => {
+                ix.insert(c, i);
+            }
+            None if self.vivos > MAPA_PEQUENO => self.criar_indice(),
+            None => {}
+        }
     }
     pub fn remover(&mut self, k: &Valor) -> Option<Valor> {
         let c = chave_de(k)?;
-        let i = self.indice.as_mut()?.remove(&c)?;
+        let i = match &mut self.indice {
+            Some(ix) => ix.remove(&c)?,
+            None => self.posicao(&c)?,
+        };
         let e = self.entradas[i].take();
         self.vivos -= 1;
         if self.entradas.len() > 32 && self.vivos * 2 < self.entradas.len() {
@@ -234,13 +485,12 @@ impl MapaInterno {
     }
     fn compactar(&mut self) {
         let antigas = std::mem::take(&mut self.entradas);
-        let mut idx = novo_hashmap();
-        for e in antigas.into_iter().flatten() {
-            let c = chave_de(&e.0).unwrap();
-            idx.insert(c, self.entradas.len());
-            self.entradas.push(Some(e));
+        self.entradas = antigas.into_iter().flatten().map(Some).collect();
+        if self.vivos > MAPA_PEQUENO {
+            self.criar_indice();
+        } else {
+            self.indice = None;
         }
-        self.indice = Some(idx);
     }
     pub fn limpar(&mut self) {
         self.entradas.clear();
@@ -269,8 +519,8 @@ impl MapaInterno {
     /// Resolve `mapa.campo`: busca exata; depois, ignorando acentos.
     pub fn achar_campo(&self, nome: &str) -> Option<Valor> {
         let exato = Chave::Texto(Texto::de(nome));
-        if let Some(i) = self.indice.as_ref().and_then(|ix| ix.get(&exato)) {
-            if let Some(e) = &self.entradas[*i] {
+        if let Some(i) = self.posicao(&exato) {
+            if let Some(e) = &self.entradas[i] {
                 return Some(e.0.clone());
             }
         }
@@ -288,6 +538,10 @@ impl MapaInterno {
 
 pub struct Mapa {
     pub m: RefCell<MapaInterno>,
+    /// Já está no registro do coletor de ciclos? Como nas listas (`Lista::rastreada`): um mapa
+    /// só com valores simples (o caso comum, como um objeto JSON) fica fora do registro até
+    /// receber um contêiner. As chaves nunca são contêineres.
+    rastreado: Cell<bool>,
 }
 
 impl Mapa {
@@ -297,14 +551,27 @@ impl Mapa {
     pub fn len(&self) -> usize {
         self.m.borrow().len()
     }
+    /// Mapa fora do registro do coletor (para uso interno que nunca guarda contêineres).
+    pub fn novo_interno(m: MapaInterno) -> Rc<Mapa> {
+        Rc::new(Mapa { m: RefCell::new(m), rastreado: Cell::new(false) })
+    }
+    #[inline]
+    fn recebe(self: &Rc<Mapa>, v: &Valor) {
+        if !self.rastreado.get() && v.eh_conteiner() {
+            self.rastreado.set(true);
+            crate::coletor::rastrear_mapa(self);
+        }
+    }
     /// `mapa[k] = v`, com o erro G321 para chaves inválidas.
-    pub fn por(&self, k: Valor, v: Valor) -> Res<()> {
+    pub fn por(self: &Rc<Mapa>, k: Valor, v: Valor) -> Res<()> {
         let c = chave_valida(&k)?;
+        self.recebe(&v);
         self.m.borrow_mut().por_chave(c, k, v);
         Ok(())
     }
-    pub fn por_texto(&self, k: &str, v: Valor) {
+    pub fn por_texto(self: &Rc<Mapa>, k: &str, v: Valor) {
         let t = Texto::de(k);
+        self.recebe(&v);
         self.m.borrow_mut().por_chave(Chave::Texto(t.clone()), Valor::Texto(t), v);
     }
     pub fn obter_texto(&self, k: &str) -> Option<Valor> {
@@ -597,6 +864,10 @@ pub enum Iterador {
     /// _float_range do Python: x = a + k * passo enquanto não passar de b (com tolerância).
     Geral { a: Valor, b: Valor, passo: Valor, k: i64, tolerancia: f64 },
     Itens { itens: Vec<Valor>, pos: usize },
+    /// Lista: percorre o instantâneo compartilhado (ver `Itens`).
+    Lista { itens: Rc<Vec<Valor>>, pos: usize },
+    /// Lista com posição (`para cada i, x em lista`).
+    ListaPares { itens: Rc<Vec<Valor>>, pos: usize },
     Pares { itens: Vec<(Valor, Valor)>, pos: usize },
 }
 
@@ -642,13 +913,19 @@ impl Valor {
         Valor::Texto(Texto::novo(c.to_string()))
     }
     pub fn lista(itens: Vec<Valor>) -> Valor {
-        let l = Rc::new(Lista { itens: RefCell::new(itens) });
-        crate::coletor::rastrear_lista(&l);
+        let rastrear = itens.iter().any(Valor::eh_conteiner);
+        let l = Rc::new(Lista { itens: RefCell::new(Itens::novo(itens)), rastreada: Cell::new(rastrear) });
+        if rastrear {
+            crate::coletor::rastrear_lista(&l);
+        }
         Valor::Lista(l)
     }
     pub fn mapa(m: MapaInterno) -> Valor {
-        let m = Rc::new(Mapa { m: RefCell::new(m) });
-        crate::coletor::rastrear_mapa(&m);
+        let rastrear = m.iter().any(|(_, v)| v.eh_conteiner());
+        let m = Rc::new(Mapa { m: RefCell::new(m), rastreado: Cell::new(rastrear) });
+        if rastrear {
+            crate::coletor::rastrear_mapa(&m);
+        }
         Valor::Mapa(m)
     }
     pub fn mapa_vazio() -> Valor {
@@ -720,6 +997,15 @@ impl Valor {
     #[inline(always)]
     pub fn trivial(&self) -> bool {
         matches!(self, Valor::Nulo | Valor::Bool(_) | Valor::Int(_) | Valor::Dec(_) | Valor::SemValor)
+    }
+
+    /// Os valores que o coletor de ciclos acompanha (podem apontar de volta para quem os guarda).
+    #[inline]
+    pub fn eh_conteiner(&self) -> bool {
+        matches!(
+            self,
+            Valor::Lista(_) | Valor::Mapa(_) | Valor::Registro(_) | Valor::Celula(_) | Valor::Funcao(_) | Valor::Metodo(_) | Valor::Tipo(_)
+        )
     }
 
     /// O mesmo que `clone`, com caminho direto para os valores triviais e os mais comuns.
@@ -889,7 +1175,7 @@ pub fn quote(s: &str) -> String {
 /// Forma usada por `mostre`, interpolação e texto(x).
 pub fn display(v: &Valor) -> Res<String> {
     match v {
-        Valor::Texto(t) => Ok(t.s.clone()),
+        Valor::Texto(t) => Ok(t.s.to_string()),
         _ => repr_value(v),
     }
 }
