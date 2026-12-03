@@ -2,9 +2,10 @@
 # instala e testa cada um num sistema de verdade — inclusive comparando, em cada sistema, a GALO
 # instalada com a implementação de referência (tests/test_nativo.py) — e publica uma Release.
 #
-# A Release é criada sozinha quando a versão em galo/__init__.py ainda não tem uma (v0.3.0,
-# v0.4.0...). Para trocar os arquivos de uma Release que já existe, rode este workflow à mão
-# (Actions → Instaladores → Run workflow) marcando "substituir".
+# A Release é criada sozinha quando a versão em galo/__init__.py ainda não tem uma (v0.3.1,
+# v0.4.0...); as novidades da versão vêm de docs/novidades/VERSAO.md, se existir. Para trocar
+# os arquivos de uma Release que já existe, rode este workflow à mão (Actions → Instaladores →
+# Run workflow) marcando "substituir".
 name: Instaladores
 
 on:
@@ -306,6 +307,10 @@ jobs:
           instalador for bloqueado, abra **Ajustes do Sistema → Privacidade e Segurança** e clique em
           **Abrir Mesmo Assim**.
           FIM
+          # novidades da versão, se houver (docs/novidades/VERSAO.md)
+          if [ -f "docs/novidades/$versao.md" ]; then
+            { echo; cat "docs/novidades/$versao.md"; } >> notas.md
+          fi
           if gh release view "v$versao" >/dev/null 2>&1; then
             if [ "$SUBSTITUIR" = "true" ]; then
               gh release upload "v$versao" instaladores/* --clobber

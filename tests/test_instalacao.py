@@ -107,7 +107,7 @@ class _ComPip(unittest.TestCase):
         python = os.path.join(venv, "bin", "python")
         r = rodar(galo, "--versao", cwd=self.neutra)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("GALO 0.3.0", r.stdout)
+        self.assertIn("GALO 0.3.1", r.stdout)
 
         r = rodar(python, "-c", "import galo, galo.web; print(galo.__file__); print(len(galo.web.runtime_js()))", cwd=self.neutra)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -153,11 +153,11 @@ class TestInstalacaoComPip(_ComPip):
         python = os.path.join(venv, "bin", "python")
         r = rodar(python, "-m", "pip", "install", "--no-cache-dir", self.fonte, cwd=self.neutra)  # usa o PyPI de verdade
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("Successfully installed galo-linguagem-0.3.0", r.stdout)
+        self.assertIn("Successfully installed galo-linguagem-0.3.1", r.stdout)
         self.conferir_galo_instalada(venv, os.path.join(venv, "lib"))
 
         r = rodar(python, "-m", "pip", "show", "galo-linguagem")
-        self.assertIn("Version: 0.3.0", r.stdout)
+        self.assertIn("Version: 0.3.1", r.stdout)
         r = rodar(python, "-m", "pip", "uninstall", "-y", "galo-linguagem")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(os.path.exists(os.path.join(venv, "bin", "galo")))
@@ -172,7 +172,7 @@ class TestInstalacaoComPip(_ComPip):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         rodas = [a for a in os.listdir(dist) if a.endswith(".whl")]
         self.assertEqual(len(rodas), 1)
-        self.assertTrue(rodas[0].startswith("galo_linguagem-0.3.0-py3-none-any"), rodas[0])
+        self.assertTrue(rodas[0].startswith("galo_linguagem-0.3.1-py3-none-any"), rodas[0])
         with zipfile.ZipFile(os.path.join(dist, rodas[0])) as z:
             nomes = z.namelist()
             info = next(n for n in nomes if n.endswith(".dist-info/entry_points.txt"))
@@ -229,7 +229,7 @@ class TestInstalador(unittest.TestCase):
         self.assertTrue(os.access(galo, os.X_OK))
         self.assertTrue(os.path.exists(os.path.join(self.prefixo, "lib", "galo", "galo", "web", "galo.js")))
         r = rodar(galo, "--versao", cwd=self.pasta)
-        self.assertIn("GALO 0.3.0", r.stdout)
+        self.assertIn("GALO 0.3.1", r.stdout)
         r = rodar(galo, "executar", os.path.join(EXEMPLOS, "fatorial.galo"), cwd=self.pasta)
         self.assertEqual(r.stdout, ler(os.path.join(ESPERADO, "fatorial.saida")))
         # a instalação não depende do código de origem
@@ -249,7 +249,7 @@ class TestInstalador(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         pyz = os.path.join(self.fonte, "dist", "galo.pyz")
         r = rodar(sys.executable, pyz, "--versao", cwd=self.pasta)
-        self.assertIn("GALO 0.3.0", r.stdout)
+        self.assertIn("GALO 0.3.1", r.stdout)
         r = rodar(sys.executable, pyz, "executar", os.path.join(EXEMPLOS, "fatorial.galo"), cwd=self.pasta)
         self.assertEqual(r.stdout, ler(os.path.join(ESPERADO, "fatorial.saida")), r.stderr)
         with zipfile.ZipFile(pyz) as z:
@@ -302,7 +302,7 @@ class TestInstaladoresNativos(unittest.TestCase):
         r = subprocess.run(["sh", os.path.join(pasta, "galo-linux-x64", "instalar.sh")], env=env,
                            capture_output=True, text=True, timeout=300)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("GALO 0.3.0 (bytecode v2, nativo)", r.stdout)
+        self.assertIn("GALO 0.3.1 (bytecode v2, nativo)", r.stdout)
         galo = os.path.join(casa, ".local", "bin", "galo")
         self.assertEqual(sorted(os.listdir(os.path.join(casa, ".local", "share", "galo"))), ["LICENSE", "galo.vsix"])
         # fora do repositório e sem Python no caminho: o executável não depende de nada daqui
@@ -333,7 +333,7 @@ class TestInstaladoresNativos(unittest.TestCase):
             r = subprocess.run([instalador, "--sem-interface", "--sem-editores"], env=env, capture_output=True,
                                text=True, timeout=300)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertIn("GALO 0.3.0 instalada em", r.stdout)
+            self.assertIn("GALO 0.3.1 instalada em", r.stdout)
             comando = os.path.join(casa, ".local", "bin", "galo")
             self.assertTrue(os.path.islink(comando))
             # um terminal novo já encontra o comando (bloco no .bashrc)
@@ -361,7 +361,7 @@ class TestInstaladoresNativos(unittest.TestCase):
         deb = os.path.join(self.saida, "galo-linux-amd64.deb")
         info = rodar("dpkg-deb", "--field", deb, "Package", "Version", "Architecture", "Depends").stdout
         self.assertIn("Package: galo", info)
-        self.assertIn("Version: 0.3.0", info)
+        self.assertIn("Version: 0.3.1", info)
         self.assertNotIn("Depends", info)   # um único executável: nenhuma dependência
         conteudo = rodar("dpkg-deb", "--contents", deb).stdout
         for caminho in ("./usr/bin/galo", "./usr/share/galo/galo.vsix", "./usr/share/mime/packages/galo.xml",
