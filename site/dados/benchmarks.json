@@ -1,5 +1,5 @@
 {
- "gerado_em": "2026-12-02T23:58:13-03:00",
+ "gerado_em": "2026-12-03T05:27:37-03:00",
  "ambiente": {
   "sistema": "Linux 7.0.6-policorp-amd64",
   "cpu": "AMD Ryzen 7 5825U with Radeon Graphics",
@@ -9,7 +9,7 @@
   {
    "id": "galo",
    "nome": "GALO",
-   "versao": "0.3.2"
+   "versao": "0.3.3"
   },
   {
    "id": "c",
@@ -122,659 +122,659 @@
  "resultados": {
   "fib": {
    "galo": {
-    "ms": 288.414,
-    "min_ms": 287.454,
-    "mem_mib": 6.25,
+    "ms": 184.957,
+    "min_ms": 184.391,
+    "mem_mib": 6.45,
     "execucoes": 5
    },
    "c": {
-    "ms": 3.991,
-    "min_ms": 3.86,
+    "ms": 3.989,
+    "min_ms": 3.821,
     "mem_mib": 1.45,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 4.803,
-    "min_ms": 4.707,
-    "mem_mib": 3.45,
+    "ms": 4.792,
+    "min_ms": 4.709,
+    "mem_mib": 3.44,
     "execucoes": 5
    },
    "rust": {
-    "ms": 5.813,
-    "min_ms": 5.66,
-    "mem_mib": 2.04,
+    "ms": 5.887,
+    "min_ms": 5.684,
+    "mem_mib": 2.06,
     "execucoes": 5
    },
    "go": {
-    "ms": 10.111,
-    "min_ms": 9.992,
-    "mem_mib": 1.84,
+    "ms": 10.146,
+    "min_ms": 10.042,
+    "mem_mib": 1.78,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 70.361,
-    "min_ms": 69.704,
-    "mem_mib": 55.81,
+    "ms": 70.108,
+    "min_ms": 67.462,
+    "mem_mib": 55.91,
     "execucoes": 5
    },
    "python": {
-    "ms": 197.325,
-    "min_ms": 194.209,
-    "mem_mib": 8.47,
+    "ms": 191.307,
+    "min_ms": 190.334,
+    "mem_mib": 8.48,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 260.924,
-    "min_ms": 260.398,
-    "mem_mib": 19.0,
+    "ms": 265.955,
+    "min_ms": 263.352,
+    "mem_mib": 18.93,
     "execucoes": 5
    }
   },
   "arvores": {
    "galo": {
-    "ms": 1904.056,
-    "min_ms": 1888.489,
-    "mem_mib": 18.17,
+    "ms": 687.779,
+    "min_ms": 681.38,
+    "mem_mib": 13.47,
     "execucoes": 5
    },
    "c": {
-    "ms": 90.543,
-    "min_ms": 89.243,
-    "mem_mib": 3.53,
+    "ms": 90.612,
+    "min_ms": 88.847,
+    "mem_mib": 3.48,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 119.885,
-    "min_ms": 116.685,
+    "ms": 120.18,
+    "min_ms": 116.927,
     "mem_mib": 5.46,
     "execucoes": 5
    },
    "rust": {
-    "ms": 107.165,
-    "min_ms": 105.613,
-    "mem_mib": 4.02,
+    "ms": 108.019,
+    "min_ms": 106.677,
+    "mem_mib": 4.06,
     "execucoes": 5
    },
    "go": {
-    "ms": 149.274,
-    "min_ms": 148.521,
-    "mem_mib": 9.66,
+    "ms": 149.09,
+    "min_ms": 146.494,
+    "mem_mib": 9.27,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 191.922,
-    "min_ms": 184.865,
-    "mem_mib": 78.25,
+    "ms": 192.859,
+    "min_ms": 191.705,
+    "mem_mib": 78.07,
     "execucoes": 5
    },
    "python": {
-    "ms": 537.324,
-    "min_ms": 532.933,
-    "mem_mib": 10.73,
+    "ms": 532.177,
+    "min_ms": 529.82,
+    "mem_mib": 10.78,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 738.298,
-    "min_ms": 736.96,
-    "mem_mib": 22.08,
+    "ms": 743.964,
+    "min_ms": 735.218,
+    "mem_mib": 22.3,
     "execucoes": 5
    }
   },
   "fannkuch": {
    "galo": {
-    "ms": 1561.957,
-    "min_ms": 1550.748,
-    "mem_mib": 6.23,
+    "ms": 1060.107,
+    "min_ms": 1055.51,
+    "mem_mib": 6.62,
     "execucoes": 5
    },
    "c": {
-    "ms": 32.518,
-    "min_ms": 32.412,
+    "ms": 32.661,
+    "min_ms": 32.423,
     "mem_mib": 1.48,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 32.216,
-    "min_ms": 32.142,
-    "mem_mib": 3.44,
+    "ms": 32.365,
+    "min_ms": 32.123,
+    "mem_mib": 3.49,
     "execucoes": 5
    },
    "rust": {
-    "ms": 26.222,
-    "min_ms": 26.143,
-    "mem_mib": 2.02,
+    "ms": 26.336,
+    "min_ms": 26.11,
+    "mem_mib": 2.06,
     "execucoes": 5
    },
    "go": {
-    "ms": 33.189,
-    "min_ms": 32.975,
-    "mem_mib": 1.79,
+    "ms": 32.959,
+    "min_ms": 32.803,
+    "mem_mib": 1.75,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 98.948,
-    "min_ms": 95.661,
-    "mem_mib": 56.69,
+    "ms": 97.548,
+    "min_ms": 94.81,
+    "mem_mib": 56.91,
     "execucoes": 5
    },
    "python": {
-    "ms": 1175.436,
-    "min_ms": 1174.422,
-    "mem_mib": 9.06,
+    "ms": 1177.524,
+    "min_ms": 1170.403,
+    "mem_mib": 8.99,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 1890.668,
-    "min_ms": 1872.284,
-    "mem_mib": 19.25,
+    "ms": 1896.644,
+    "min_ms": 1868.164,
+    "mem_mib": 19.18,
     "execucoes": 5
    }
   },
   "nbody": {
    "galo": {
-    "ms": 800.624,
-    "min_ms": 770.736,
-    "mem_mib": 6.39,
+    "ms": 422.156,
+    "min_ms": 420.201,
+    "mem_mib": 6.64,
     "execucoes": 5
    },
    "c": {
-    "ms": 6.813,
-    "min_ms": 6.659,
-    "mem_mib": 1.56,
+    "ms": 6.928,
+    "min_ms": 6.853,
+    "mem_mib": 1.57,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 7.803,
-    "min_ms": 7.722,
-    "mem_mib": 3.63,
+    "ms": 7.801,
+    "min_ms": 7.788,
+    "mem_mib": 3.65,
     "execucoes": 5
    },
    "rust": {
-    "ms": 5.826,
-    "min_ms": 5.793,
-    "mem_mib": 2.01,
+    "ms": 5.967,
+    "min_ms": 5.888,
+    "mem_mib": 2.04,
     "execucoes": 5
    },
    "go": {
-    "ms": 10.242,
-    "min_ms": 10.048,
-    "mem_mib": 1.79,
+    "ms": 10.138,
+    "min_ms": 10.061,
+    "mem_mib": 1.73,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 76.735,
-    "min_ms": 75.266,
-    "mem_mib": 58.95,
+    "ms": 80.455,
+    "min_ms": 75.529,
+    "mem_mib": 58.86,
     "execucoes": 5
    },
    "python": {
-    "ms": 439.22,
-    "min_ms": 436.023,
-    "mem_mib": 9.57,
+    "ms": 439.752,
+    "min_ms": 437.02,
+    "mem_mib": 9.6,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 780.261,
-    "min_ms": 772.108,
-    "mem_mib": 19.1,
+    "ms": 790.809,
+    "min_ms": 778.005,
+    "mem_mib": 19.18,
     "execucoes": 5
    }
   },
   "espectral": {
    "galo": {
-    "ms": 277.326,
-    "min_ms": 276.948,
-    "mem_mib": 6.48,
+    "ms": 181.225,
+    "min_ms": 180.327,
+    "mem_mib": 6.72,
     "execucoes": 5
    },
    "c": {
-    "ms": 3.58,
-    "min_ms": 3.432,
+    "ms": 3.464,
+    "min_ms": 3.38,
     "mem_mib": 1.89,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 4.564,
-    "min_ms": 4.409,
-    "mem_mib": 3.64,
+    "ms": 4.43,
+    "min_ms": 4.256,
+    "mem_mib": 3.63,
     "execucoes": 5
    },
    "rust": {
-    "ms": 3.758,
-    "min_ms": 3.664,
-    "mem_mib": 2.05,
+    "ms": 3.69,
+    "min_ms": 3.608,
+    "mem_mib": 2.11,
     "execucoes": 5
    },
    "go": {
-    "ms": 5.099,
-    "min_ms": 4.91,
-    "mem_mib": 1.98,
+    "ms": 5.104,
+    "min_ms": 4.94,
+    "mem_mib": 1.93,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 78.49,
-    "min_ms": 74.526,
-    "mem_mib": 59.64,
+    "ms": 74.245,
+    "min_ms": 73.309,
+    "mem_mib": 59.53,
     "execucoes": 5
    },
    "python": {
-    "ms": 233.111,
-    "min_ms": 232.048,
-    "mem_mib": 9.15,
+    "ms": 233.578,
+    "min_ms": 232.018,
+    "mem_mib": 9.18,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 314.765,
-    "min_ms": 313.52,
-    "mem_mib": 19.0,
+    "ms": 316.662,
+    "min_ms": 315.439,
+    "mem_mib": 19.01,
     "execucoes": 5
    }
   },
   "mandelbrot": {
    "galo": {
-    "ms": 319.651,
-    "min_ms": 318.972,
-    "mem_mib": 6.38,
+    "ms": 184.491,
+    "min_ms": 181.609,
+    "mem_mib": 6.61,
     "execucoes": 5
    },
    "c": {
-    "ms": 9.122,
-    "min_ms": 9.012,
-    "mem_mib": 1.46,
+    "ms": 9.187,
+    "min_ms": 9.007,
+    "mem_mib": 1.45,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 10.147,
-    "min_ms": 10.124,
-    "mem_mib": 3.42,
+    "ms": 10.127,
+    "min_ms": 10.11,
+    "mem_mib": 3.44,
     "execucoes": 5
    },
    "rust": {
-    "ms": 9.926,
-    "min_ms": 9.859,
-    "mem_mib": 1.96,
+    "ms": 9.893,
+    "min_ms": 9.862,
+    "mem_mib": 2.07,
     "execucoes": 5
    },
    "go": {
-    "ms": 10.881,
-    "min_ms": 10.748,
-    "mem_mib": 1.84,
+    "ms": 10.96,
+    "min_ms": 10.736,
+    "mem_mib": 1.78,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 72.001,
-    "min_ms": 69.769,
-    "mem_mib": 58.58,
+    "ms": 72.649,
+    "min_ms": 68.418,
+    "mem_mib": 58.43,
     "execucoes": 5
    },
    "python": {
-    "ms": 281.633,
-    "min_ms": 281.046,
-    "mem_mib": 8.91,
+    "ms": 281.098,
+    "min_ms": 279.814,
+    "mem_mib": 8.86,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 480.005,
-    "min_ms": 472.44,
-    "mem_mib": 19.25,
+    "ms": 479.878,
+    "min_ms": 477.025,
+    "mem_mib": 19.18,
     "execucoes": 5
    }
   },
   "crivo": {
    "galo": {
-    "ms": 651.939,
-    "min_ms": 650.816,
-    "mem_mib": 36.64,
+    "ms": 398.314,
+    "min_ms": 396.907,
+    "mem_mib": 36.81,
     "execucoes": 5
    },
    "c": {
-    "ms": 9.714,
-    "min_ms": 9.46,
+    "ms": 9.799,
+    "min_ms": 9.472,
     "mem_mib": 3.12,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 18.046,
-    "min_ms": 17.853,
-    "mem_mib": 3.52,
+    "ms": 18.079,
+    "min_ms": 17.851,
+    "mem_mib": 3.51,
     "execucoes": 5
    },
    "rust": {
-    "ms": 9.686,
-    "min_ms": 9.651,
-    "mem_mib": 3.82,
+    "ms": 9.767,
+    "min_ms": 9.577,
+    "mem_mib": 3.78,
     "execucoes": 5
    },
    "go": {
-    "ms": 12.664,
-    "min_ms": 12.458,
-    "mem_mib": 3.72,
+    "ms": 12.54,
+    "min_ms": 12.367,
+    "mem_mib": 3.65,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 106.894,
-    "min_ms": 106.495,
-    "mem_mib": 71.87,
+    "ms": 109.405,
+    "min_ms": 106.715,
+    "mem_mib": 72.04,
     "execucoes": 5
    },
    "python": {
-    "ms": 422.069,
-    "min_ms": 420.51,
-    "mem_mib": 23.54,
+    "ms": 421.444,
+    "min_ms": 421.175,
+    "mem_mib": 23.59,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 490.807,
-    "min_ms": 489.47,
-    "mem_mib": 34.16,
+    "ms": 484.513,
+    "min_ms": 483.839,
+    "mem_mib": 34.17,
     "execucoes": 5
    }
   },
   "knucleotide": {
    "galo": {
-    "ms": 930.924,
-    "min_ms": 903.906,
-    "mem_mib": 44.5,
+    "ms": 519.431,
+    "min_ms": 511.048,
+    "mem_mib": 33.44,
     "execucoes": 5
    },
    "c": {
-    "ms": 207.604,
-    "min_ms": 205.661,
-    "mem_mib": 36.94,
+    "ms": 208.243,
+    "min_ms": 203.329,
+    "mem_mib": 36.83,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 178.976,
-    "min_ms": 178.012,
-    "mem_mib": 17.68,
+    "ms": 179.059,
+    "min_ms": 176.144,
+    "mem_mib": 17.65,
     "execucoes": 5
    },
    "rust": {
-    "ms": 122.982,
-    "min_ms": 122.628,
-    "mem_mib": 14.63,
+    "ms": 127.234,
+    "min_ms": 123.221,
+    "mem_mib": 14.62,
     "execucoes": 5
    },
    "go": {
-    "ms": 141.349,
-    "min_ms": 138.585,
-    "mem_mib": 21.25,
+    "ms": 136.64,
+    "min_ms": 129.051,
+    "mem_mib": 21.45,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 475.186,
-    "min_ms": 472.003,
-    "mem_mib": 107.93,
+    "ms": 472.684,
+    "min_ms": 470.827,
+    "mem_mib": 108.23,
     "execucoes": 5
    },
    "python": {
-    "ms": 427.615,
-    "min_ms": 427.441,
-    "mem_mib": 24.39,
+    "ms": 426.817,
+    "min_ms": 424.53,
+    "mem_mib": 24.43,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 1059.22,
-    "min_ms": 1047.98,
-    "mem_mib": 56.0,
+    "ms": 1047.776,
+    "min_ms": 1043.029,
+    "mem_mib": 56.04,
     "execucoes": 5
    }
   },
   "pidigits": {
    "galo": {
-    "ms": 65.149,
-    "min_ms": 64.759,
-    "mem_mib": 6.8,
+    "ms": 55.137,
+    "min_ms": 54.603,
+    "mem_mib": 6.71,
     "execucoes": 5
    },
    "go": {
-    "ms": 32.742,
-    "min_ms": 32.708,
-    "mem_mib": 6.56,
+    "ms": 32.974,
+    "min_ms": 32.786,
+    "mem_mib": 6.5,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 154.536,
-    "min_ms": 153.518,
-    "mem_mib": 60.86,
+    "ms": 154.231,
+    "min_ms": 153.782,
+    "mem_mib": 61.01,
     "execucoes": 5
    },
    "python": {
-    "ms": 61.468,
-    "min_ms": 61.154,
-    "mem_mib": 9.12,
+    "ms": 61.838,
+    "min_ms": 61.789,
+    "mem_mib": 9.06,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 232.125,
-    "min_ms": 229.483,
-    "mem_mib": 38.93,
+    "ms": 230.304,
+    "min_ms": 229.979,
+    "mem_mib": 38.85,
     "execucoes": 5
    }
   },
   "regex": {
    "galo": {
-    "ms": 152.952,
-    "min_ms": 151.849,
-    "mem_mib": 31.52,
+    "ms": 83.183,
+    "min_ms": 82.675,
+    "mem_mib": 11.32,
     "execucoes": 5
    },
    "c": {
-    "ms": 153.667,
-    "min_ms": 152.9,
-    "mem_mib": 2.5,
+    "ms": 154.558,
+    "min_ms": 153.254,
+    "mem_mib": 2.47,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 200.707,
-    "min_ms": 199.03,
-    "mem_mib": 4.67,
+    "ms": 201.753,
+    "min_ms": 200.891,
+    "mem_mib": 4.58,
     "execucoes": 5
    },
    "go": {
-    "ms": 305.1,
-    "min_ms": 304.039,
-    "mem_mib": 6.89,
+    "ms": 304.881,
+    "min_ms": 304.182,
+    "mem_mib": 6.92,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 118.117,
-    "min_ms": 113.592,
-    "mem_mib": 73.49,
+    "ms": 112.986,
+    "min_ms": 111.072,
+    "mem_mib": 73.64,
     "execucoes": 5
    },
    "python": {
-    "ms": 192.091,
-    "min_ms": 190.769,
-    "mem_mib": 12.34,
+    "ms": 192.299,
+    "min_ms": 190.4,
+    "mem_mib": 12.39,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 447.417,
-    "min_ms": 444.426,
-    "mem_mib": 40.0,
+    "ms": 447.666,
+    "min_ms": 445.363,
+    "mem_mib": 39.79,
     "execucoes": 5
    }
   },
   "json": {
    "galo": {
-    "ms": 257.212,
-    "min_ms": 252.58,
-    "mem_mib": 40.34,
+    "ms": 100.419,
+    "min_ms": 99.118,
+    "mem_mib": 30.71,
     "execucoes": 5
    },
    "go": {
-    "ms": 89.486,
-    "min_ms": 89.012,
-    "mem_mib": 16.57,
+    "ms": 90.986,
+    "min_ms": 87.298,
+    "mem_mib": 17.64,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 119.997,
-    "min_ms": 118.171,
-    "mem_mib": 73.2,
+    "ms": 120.888,
+    "min_ms": 118.089,
+    "mem_mib": 73.14,
     "execucoes": 5
    },
    "python": {
-    "ms": 144.64,
-    "min_ms": 141.845,
-    "mem_mib": 22.17,
+    "ms": 143.479,
+    "min_ms": 142.627,
+    "mem_mib": 22.19,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 280.731,
-    "min_ms": 280.062,
-    "mem_mib": 36.41,
+    "ms": 277.535,
+    "min_ms": 276.422,
+    "mem_mib": 36.38,
     "execucoes": 5
    }
   },
   "palavras": {
    "galo": {
-    "ms": 364.52,
-    "min_ms": 363.939,
-    "mem_mib": 51.24,
+    "ms": 212.421,
+    "min_ms": 211.403,
+    "mem_mib": 31.07,
     "execucoes": 5
    },
    "c": {
-    "ms": 36.711,
-    "min_ms": 36.636,
-    "mem_mib": 3.3,
+    "ms": 37.409,
+    "min_ms": 36.801,
+    "mem_mib": 3.29,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 36.568,
-    "min_ms": 36.004,
-    "mem_mib": 5.03,
+    "ms": 37.718,
+    "min_ms": 35.883,
+    "mem_mib": 5.09,
     "execucoes": 5
    },
    "rust": {
-    "ms": 82.974,
-    "min_ms": 82.33,
-    "mem_mib": 19.45,
+    "ms": 82.548,
+    "min_ms": 82.496,
+    "mem_mib": 19.56,
     "execucoes": 5
    },
    "go": {
-    "ms": 129.051,
-    "min_ms": 127.859,
-    "mem_mib": 25.11,
+    "ms": 132.525,
+    "min_ms": 130.452,
+    "mem_mib": 24.21,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 263.799,
-    "min_ms": 261.213,
-    "mem_mib": 107.89,
+    "ms": 263.693,
+    "min_ms": 260.545,
+    "mem_mib": 107.46,
     "execucoes": 5
    },
    "python": {
-    "ms": 201.919,
-    "min_ms": 197.602,
-    "mem_mib": 26.21,
+    "ms": 196.961,
+    "min_ms": 195.921,
+    "mem_mib": 26.18,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 469.61,
-    "min_ms": 469.08,
-    "mem_mib": 51.87,
+    "ms": 466.445,
+    "min_ms": 464.61,
+    "mem_mib": 51.8,
     "execucoes": 5
    }
   },
   "ordenar": {
    "galo": {
-    "ms": 321.726,
-    "min_ms": 320.5,
-    "mem_mib": 30.59,
+    "ms": 267.079,
+    "min_ms": 266.405,
+    "mem_mib": 29.27,
     "execucoes": 5
    },
    "c": {
-    "ms": 90.691,
-    "min_ms": 90.323,
-    "mem_mib": 7.26,
+    "ms": 90.985,
+    "min_ms": 90.532,
+    "mem_mib": 7.36,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 52.14,
-    "min_ms": 51.922,
-    "mem_mib": 6.26,
+    "ms": 52.023,
+    "min_ms": 51.853,
+    "mem_mib": 6.21,
     "execucoes": 5
    },
    "rust": {
-    "ms": 20.3,
-    "min_ms": 20.158,
-    "mem_mib": 5.14,
+    "ms": 20.185,
+    "min_ms": 19.959,
+    "mem_mib": 5.01,
     "execucoes": 5
    },
    "go": {
-    "ms": 71.386,
-    "min_ms": 70.982,
-    "mem_mib": 13.79,
+    "ms": 70.942,
+    "min_ms": 70.401,
+    "mem_mib": 12.75,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 484.334,
-    "min_ms": 481.529,
-    "mem_mib": 104.35,
+    "ms": 477.839,
+    "min_ms": 457.151,
+    "mem_mib": 104.39,
     "execucoes": 5
    },
    "python": {
-    "ms": 384.024,
-    "min_ms": 382.567,
-    "mem_mib": 34.2,
+    "ms": 382.09,
+    "min_ms": 378.088,
+    "mem_mib": 34.27,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 286.695,
-    "min_ms": 282.638,
-    "mem_mib": 30.36,
+    "ms": 281.47,
+    "min_ms": 280.798,
+    "mem_mib": 30.38,
     "execucoes": 5
    }
   },
   "partida": {
    "galo": {
-    "ms": 3.017,
-    "min_ms": 2.944,
-    "mem_mib": 6.03,
+    "ms": 2.899,
+    "min_ms": 2.802,
+    "mem_mib": 6.04,
     "execucoes": 5
    },
    "c": {
-    "ms": 1.169,
-    "min_ms": 1.139,
-    "mem_mib": 1.29,
+    "ms": 1.231,
+    "min_ms": 1.133,
+    "mem_mib": 1.3,
     "execucoes": 5
    },
    "cpp": {
-    "ms": 2.26,
-    "min_ms": 2.092,
-    "mem_mib": 3.46,
+    "ms": 2.324,
+    "min_ms": 2.239,
+    "mem_mib": 3.38,
     "execucoes": 5
    },
    "rust": {
-    "ms": 1.541,
-    "min_ms": 1.427,
+    "ms": 1.52,
+    "min_ms": 1.417,
     "mem_mib": 2.04,
     "execucoes": 5
    },
    "go": {
-    "ms": 2.178,
-    "min_ms": 2.13,
-    "mem_mib": 1.84,
+    "ms": 2.244,
+    "min_ms": 2.179,
+    "mem_mib": 1.8,
     "execucoes": 5
    },
    "javascript": {
-    "ms": 52.387,
-    "min_ms": 45.659,
-    "mem_mib": 47.75,
+    "ms": 50.661,
+    "min_ms": 49.214,
+    "mem_mib": 49.9,
     "execucoes": 5
    },
    "python": {
-    "ms": 19.24,
-    "min_ms": 19.006,
-    "mem_mib": 8.44,
+    "ms": 19.88,
+    "min_ms": 19.29,
+    "mem_mib": 8.48,
     "execucoes": 5
    },
    "ruby": {
-    "ms": 109.899,
-    "min_ms": 109.311,
-    "mem_mib": 19.0,
+    "ms": 109.179,
+    "min_ms": 108.821,
+    "mem_mib": 19.01,
     "execucoes": 5
    }
   }
@@ -786,87 +786,87 @@
    "implementacao": "VM em Python",
    "resultados": {
     "fib": {
-     "ms": 14221.436,
-     "min_ms": 14221.436,
-     "mem_mib": null,
+     "ms": 13864.94,
+     "min_ms": 13864.94,
+     "mem_mib": 28.11,
      "execucoes": 1
     },
     "arvores": {
-     "ms": 43716.691,
-     "min_ms": 43716.691,
-     "mem_mib": null,
+     "ms": 43821.793,
+     "min_ms": 43821.793,
+     "mem_mib": 33.53,
      "execucoes": 1
     },
     "fannkuch": {
-     "ms": 81857.518,
-     "min_ms": 81857.518,
-     "mem_mib": null,
+     "ms": 82765.25,
+     "min_ms": 82765.25,
+     "mem_mib": 28.16,
      "execucoes": 1
     },
     "nbody": {
-     "ms": 57951.333,
-     "min_ms": 57951.333,
-     "mem_mib": null,
+     "ms": 55925.64,
+     "min_ms": 55925.64,
+     "mem_mib": 28.44,
      "execucoes": 1
     },
     "espectral": {
-     "ms": 13368.046,
-     "min_ms": 13368.046,
-     "mem_mib": null,
+     "ms": 13766.806,
+     "min_ms": 13766.806,
+     "mem_mib": 28.18,
      "execucoes": 1
     },
     "mandelbrot": {
-     "ms": 21004.712,
-     "min_ms": 21004.712,
-     "mem_mib": null,
+     "ms": 20396.012,
+     "min_ms": 20396.012,
+     "mem_mib": 28.32,
      "execucoes": 1
     },
     "crivo": {
-     "ms": 24127.197,
-     "min_ms": 24127.197,
-     "mem_mib": null,
+     "ms": 24462.522,
+     "min_ms": 24462.522,
+     "mem_mib": 43.29,
      "execucoes": 1
     },
     "knucleotide": {
-     "ms": 18481.608,
-     "min_ms": 18481.608,
-     "mem_mib": null,
+     "ms": 18124.062,
+     "min_ms": 18124.062,
+     "mem_mib": 53.88,
      "execucoes": 1
     },
     "pidigits": {
-     "ms": 359.021,
-     "min_ms": 356.877,
-     "mem_mib": null,
+     "ms": 353.367,
+     "min_ms": 350.499,
+     "mem_mib": 28.34,
      "execucoes": 5
     },
     "regex": {
-     "ms": 3789.655,
-     "min_ms": 3779.283,
-     "mem_mib": null,
+     "ms": 3751.62,
+     "min_ms": 3669.414,
+     "mem_mib": 33.46,
      "execucoes": 5
     },
     "json": {
-     "ms": 1385.076,
-     "min_ms": 1377.907,
-     "mem_mib": null,
+     "ms": 1382.663,
+     "min_ms": 1365.464,
+     "mem_mib": 69.71,
      "execucoes": 5
     },
     "palavras": {
-     "ms": 5626.334,
-     "min_ms": 5626.334,
-     "mem_mib": null,
+     "ms": 5531.816,
+     "min_ms": 5531.816,
+     "mem_mib": 63.54,
      "execucoes": 1
     },
     "ordenar": {
-     "ms": 5609.307,
-     "min_ms": 5609.307,
-     "mem_mib": null,
+     "ms": 5511.927,
+     "min_ms": 5511.927,
+     "mem_mib": 54.05,
      "execucoes": 1
     },
     "partida": {
-     "ms": 254.925,
-     "min_ms": 253.808,
-     "mem_mib": null,
+     "ms": 248.278,
+     "min_ms": 246.664,
+     "mem_mib": 28.39,
      "execucoes": 5
     }
    }
@@ -877,87 +877,87 @@
    "implementacao": "VM nativa (Rust)",
    "resultados": {
     "fib": {
-     "ms": 308.476,
-     "min_ms": 306.232,
-     "mem_mib": null,
+     "ms": 306.135,
+     "min_ms": 304.755,
+     "mem_mib": 5.52,
      "execucoes": 5
     },
     "arvores": {
-     "ms": 2452.231,
-     "min_ms": 2437.121,
-     "mem_mib": null,
+     "ms": 2465.279,
+     "min_ms": 2453.965,
+     "mem_mib": 24.26,
      "execucoes": 5
     },
     "fannkuch": {
-     "ms": 2758.144,
-     "min_ms": 2744.559,
-     "mem_mib": null,
+     "ms": 2752.882,
+     "min_ms": 2724.794,
+     "mem_mib": 5.74,
      "execucoes": 5
     },
     "nbody": {
-     "ms": 1136.971,
-     "min_ms": 1127.393,
-     "mem_mib": null,
+     "ms": 1124.68,
+     "min_ms": 1119.122,
+     "mem_mib": 5.71,
      "execucoes": 5
     },
     "espectral": {
-     "ms": 272.177,
-     "min_ms": 271.475,
-     "mem_mib": null,
+     "ms": 274.097,
+     "min_ms": 273.593,
+     "mem_mib": 5.71,
      "execucoes": 5
     },
     "mandelbrot": {
-     "ms": 334.875,
-     "min_ms": 330.988,
-     "mem_mib": null,
+     "ms": 337.396,
+     "min_ms": 313.197,
+     "mem_mib": 5.66,
      "execucoes": 5
     },
     "crivo": {
-     "ms": 752.921,
-     "min_ms": 751.568,
-     "mem_mib": null,
+     "ms": 764.923,
+     "min_ms": 757.167,
+     "mem_mib": 35.98,
      "execucoes": 5
     },
     "knucleotide": {
-     "ms": 1229.21,
-     "min_ms": 1218.817,
-     "mem_mib": null,
+     "ms": 1253.767,
+     "min_ms": 1244.655,
+     "mem_mib": 46.92,
      "execucoes": 5
     },
     "pidigits": {
-     "ms": 65.948,
-     "min_ms": 65.24,
-     "mem_mib": null,
+     "ms": 67.214,
+     "min_ms": 66.884,
+     "mem_mib": 6.0,
      "execucoes": 5
     },
     "regex": {
-     "ms": 174.797,
-     "min_ms": 174.198,
-     "mem_mib": null,
+     "ms": 178.294,
+     "min_ms": 177.637,
+     "mem_mib": 30.79,
      "execucoes": 5
     },
     "json": {
-     "ms": 398.807,
-     "min_ms": 397.721,
-     "mem_mib": null,
+     "ms": 412.694,
+     "min_ms": 410.964,
+     "mem_mib": 52.3,
      "execucoes": 5
     },
     "palavras": {
-     "ms": 493.027,
-     "min_ms": 490.746,
-     "mem_mib": null,
+     "ms": 506.152,
+     "min_ms": 503.933,
+     "mem_mib": 59.57,
      "execucoes": 5
     },
     "ordenar": {
-     "ms": 343.838,
-     "min_ms": 342.566,
-     "mem_mib": null,
+     "ms": 346.302,
+     "min_ms": 344.054,
+     "mem_mib": 29.92,
      "execucoes": 5
     },
     "partida": {
-     "ms": 2.864,
-     "min_ms": 2.847,
-     "mem_mib": null,
+     "ms": 3.427,
+     "min_ms": 3.122,
+     "mem_mib": 5.43,
      "execucoes": 5
     }
    }
@@ -968,178 +968,269 @@
    "implementacao": "VM nativa (Rust)",
    "resultados": {
     "fib": {
-     "ms": 307.557,
-     "min_ms": 306.956,
-     "mem_mib": null,
+     "ms": 310.425,
+     "min_ms": 309.801,
+     "mem_mib": 5.59,
      "execucoes": 5
     },
     "arvores": {
-     "ms": 2281.031,
-     "min_ms": 2272.079,
-     "mem_mib": null,
+     "ms": 2257.841,
+     "min_ms": 2234.122,
+     "mem_mib": 17.47,
      "execucoes": 5
     },
     "fannkuch": {
-     "ms": 2713.377,
-     "min_ms": 2660.065,
-     "mem_mib": null,
+     "ms": 2717.588,
+     "min_ms": 2709.724,
+     "mem_mib": 5.66,
      "execucoes": 5
     },
     "nbody": {
-     "ms": 1092.79,
-     "min_ms": 1086.182,
-     "mem_mib": null,
+     "ms": 1097.656,
+     "min_ms": 1093.203,
+     "mem_mib": 5.82,
      "execucoes": 5
     },
     "espectral": {
-     "ms": 269.464,
-     "min_ms": 269.021,
-     "mem_mib": null,
+     "ms": 272.555,
+     "min_ms": 272.303,
+     "mem_mib": 5.8,
      "execucoes": 5
     },
     "mandelbrot": {
-     "ms": 353.525,
-     "min_ms": 340.655,
-     "mem_mib": null,
+     "ms": 349.586,
+     "min_ms": 335.474,
+     "mem_mib": 5.62,
      "execucoes": 5
     },
     "crivo": {
-     "ms": 748.216,
-     "min_ms": 745.388,
-     "mem_mib": null,
+     "ms": 761.327,
+     "min_ms": 749.363,
+     "mem_mib": 35.96,
      "execucoes": 5
     },
     "knucleotide": {
-     "ms": 1050.334,
-     "min_ms": 1045.101,
-     "mem_mib": null,
+     "ms": 1063.371,
+     "min_ms": 1057.396,
+     "mem_mib": 42.39,
      "execucoes": 5
     },
     "pidigits": {
-     "ms": 64.753,
-     "min_ms": 64.712,
-     "mem_mib": null,
+     "ms": 66.471,
+     "min_ms": 66.25,
+     "mem_mib": 6.19,
      "execucoes": 5
     },
     "regex": {
-     "ms": 151.81,
-     "min_ms": 150.523,
-     "mem_mib": null,
+     "ms": 154.048,
+     "min_ms": 153.371,
+     "mem_mib": 30.91,
      "execucoes": 5
     },
     "json": {
-     "ms": 254.044,
-     "min_ms": 252.837,
-     "mem_mib": null,
+     "ms": 261.974,
+     "min_ms": 256.261,
+     "mem_mib": 39.62,
      "execucoes": 5
     },
     "palavras": {
-     "ms": 361.655,
-     "min_ms": 360.813,
-     "mem_mib": null,
+     "ms": 366.978,
+     "min_ms": 362.185,
+     "mem_mib": 50.46,
      "execucoes": 5
     },
     "ordenar": {
-     "ms": 322.046,
-     "min_ms": 319.464,
-     "mem_mib": null,
+     "ms": 321.64,
+     "min_ms": 321.34,
+     "mem_mib": 23.82,
      "execucoes": 5
     },
     "partida": {
-     "ms": 3.009,
-     "min_ms": 2.927,
-     "mem_mib": null,
+     "ms": 3.148,
+     "min_ms": 3.09,
+     "mem_mib": 5.48,
      "execucoes": 5
     }
    }
   },
   {
    "versao": "0.3.2",
-   "data": "2026-12-02",
+   "data": "2026-12-03",
    "implementacao": "VM nativa (Rust)",
    "resultados": {
     "fib": {
-     "ms": 288.414,
-     "min_ms": 287.454,
-     "mem_mib": 6.25,
+     "ms": 291.726,
+     "min_ms": 289.393,
+     "mem_mib": 6.56,
      "execucoes": 5
     },
     "arvores": {
-     "ms": 1904.056,
-     "min_ms": 1888.489,
-     "mem_mib": 18.17,
+     "ms": 1886.858,
+     "min_ms": 1858.118,
+     "mem_mib": 18.31,
      "execucoes": 5
     },
     "fannkuch": {
-     "ms": 1561.957,
-     "min_ms": 1550.748,
-     "mem_mib": 6.23,
+     "ms": 1570.513,
+     "min_ms": 1562.401,
+     "mem_mib": 6.53,
      "execucoes": 5
     },
     "nbody": {
-     "ms": 800.624,
-     "min_ms": 770.736,
-     "mem_mib": 6.39,
+     "ms": 772.316,
+     "min_ms": 767.192,
+     "mem_mib": 6.62,
      "execucoes": 5
     },
     "espectral": {
-     "ms": 277.326,
-     "min_ms": 276.948,
-     "mem_mib": 6.48,
+     "ms": 280.828,
+     "min_ms": 279.399,
+     "mem_mib": 6.45,
      "execucoes": 5
     },
     "mandelbrot": {
-     "ms": 319.651,
-     "min_ms": 318.972,
-     "mem_mib": 6.38,
+     "ms": 322.77,
+     "min_ms": 322.531,
+     "mem_mib": 6.43,
      "execucoes": 5
     },
     "crivo": {
-     "ms": 651.939,
-     "min_ms": 650.816,
-     "mem_mib": 36.64,
+     "ms": 655.535,
+     "min_ms": 654.427,
+     "mem_mib": 36.8,
      "execucoes": 5
     },
     "knucleotide": {
-     "ms": 930.924,
-     "min_ms": 903.906,
-     "mem_mib": 44.5,
+     "ms": 899.794,
+     "min_ms": 895.978,
+     "mem_mib": 43.98,
      "execucoes": 5
     },
     "pidigits": {
-     "ms": 65.149,
-     "min_ms": 64.759,
-     "mem_mib": 6.8,
+     "ms": 66.662,
+     "min_ms": 66.356,
+     "mem_mib": 6.75,
      "execucoes": 5
     },
     "regex": {
-     "ms": 152.952,
-     "min_ms": 151.849,
-     "mem_mib": 31.52,
+     "ms": 154.725,
+     "min_ms": 153.219,
+     "mem_mib": 31.79,
      "execucoes": 5
     },
     "json": {
-     "ms": 257.212,
-     "min_ms": 252.58,
-     "mem_mib": 40.34,
+     "ms": 259.912,
+     "min_ms": 257.399,
+     "mem_mib": 40.5,
      "execucoes": 5
     },
     "palavras": {
-     "ms": 364.52,
-     "min_ms": 363.939,
-     "mem_mib": 51.24,
+     "ms": 368.085,
+     "min_ms": 365.77,
+     "mem_mib": 51.38,
      "execucoes": 5
     },
     "ordenar": {
-     "ms": 321.726,
-     "min_ms": 320.5,
-     "mem_mib": 30.59,
+     "ms": 326.853,
+     "min_ms": 326.192,
+     "mem_mib": 30.75,
      "execucoes": 5
     },
     "partida": {
-     "ms": 3.017,
-     "min_ms": 2.944,
-     "mem_mib": 6.03,
+     "ms": 2.788,
+     "min_ms": 2.717,
+     "mem_mib": 6.39,
+     "execucoes": 5
+    }
+   }
+  },
+  {
+   "versao": "0.3.3",
+   "data": "2026-12-03",
+   "implementacao": "VM nativa (Rust)",
+   "resultados": {
+    "fib": {
+     "ms": 184.957,
+     "min_ms": 184.391,
+     "mem_mib": 6.45,
+     "execucoes": 5
+    },
+    "arvores": {
+     "ms": 687.779,
+     "min_ms": 681.38,
+     "mem_mib": 13.47,
+     "execucoes": 5
+    },
+    "fannkuch": {
+     "ms": 1060.107,
+     "min_ms": 1055.51,
+     "mem_mib": 6.62,
+     "execucoes": 5
+    },
+    "nbody": {
+     "ms": 422.156,
+     "min_ms": 420.201,
+     "mem_mib": 6.64,
+     "execucoes": 5
+    },
+    "espectral": {
+     "ms": 181.225,
+     "min_ms": 180.327,
+     "mem_mib": 6.72,
+     "execucoes": 5
+    },
+    "mandelbrot": {
+     "ms": 184.491,
+     "min_ms": 181.609,
+     "mem_mib": 6.61,
+     "execucoes": 5
+    },
+    "crivo": {
+     "ms": 398.314,
+     "min_ms": 396.907,
+     "mem_mib": 36.81,
+     "execucoes": 5
+    },
+    "knucleotide": {
+     "ms": 519.431,
+     "min_ms": 511.048,
+     "mem_mib": 33.44,
+     "execucoes": 5
+    },
+    "pidigits": {
+     "ms": 55.137,
+     "min_ms": 54.603,
+     "mem_mib": 6.71,
+     "execucoes": 5
+    },
+    "regex": {
+     "ms": 83.183,
+     "min_ms": 82.675,
+     "mem_mib": 11.32,
+     "execucoes": 5
+    },
+    "json": {
+     "ms": 100.419,
+     "min_ms": 99.118,
+     "mem_mib": 30.71,
+     "execucoes": 5
+    },
+    "palavras": {
+     "ms": 212.421,
+     "min_ms": 211.403,
+     "mem_mib": 31.07,
+     "execucoes": 5
+    },
+    "ordenar": {
+     "ms": 267.079,
+     "min_ms": 266.405,
+     "mem_mib": 29.27,
+     "execucoes": 5
+    },
+    "partida": {
+     "ms": 2.899,
+     "min_ms": 2.802,
+     "mem_mib": 6.04,
      "execucoes": 5
     }
    }
