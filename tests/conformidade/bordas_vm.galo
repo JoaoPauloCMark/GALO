@@ -1,0 +1,77 @@
+# Bordas das sequências que a VM nativa funde (i += 1, lista[k], comparação + desvio):
+# estouro para inteiro grande, tipos que caem no caminho geral, índices e erros iguais.
+função bordas()
+    # a += c com estouro de 64 bits: vira inteiro grande
+    defina g como 9223372036854775806
+    g += 1
+    g += 1
+    mostre g, tipo(g)
+    defina h como -9223372036854775807
+    h -= 1
+    h -= 1
+    mostre h
+    # a += c com decimal e com texto (caminho geral)
+    defina d como 1.5
+    d += 1
+    mostre d
+    defina t como "ab"
+    t += "c"
+    mostre t
+    # comparações: inteiro x decimal, textos, nulo
+    defina i como 3
+    defina x como 3.0
+    se i == x então
+        mostre "3 == 3.0"
+    fim
+    se i < 3.5 então
+        mostre "3 < 3.5"
+    fim
+    defina nome como "b"
+    se nome > "a" então
+        mostre "b > a"
+    fim
+    defina nada como nulo
+    se nada == nulo então
+        mostre "nulo == nulo"
+    fim
+    # índices: constante, negativo, texto, fora da lista
+    defina lista como [10, 20, 30]
+    mostre lista[1], lista[3], lista[-1]
+    defina palavra como "galo"
+    mostre palavra[2], palavra[-1]
+    defina k como 2
+    mostre lista[k], palavra[k]
+    defina mapa como {"um": 1, 2: "dois"}
+    mostre mapa["um"], mapa[2]
+    tente
+        mostre lista[4]
+    capture e1
+        mostre e1.código, e1.mensagem
+    fim
+    tente
+        defina zero como 0
+        mostre lista[zero]
+    capture e2
+        mostre e2.código, e2.mensagem
+    fim
+    # laço com desvio para o meio de sequências fundidas
+    defina soma como 0
+    defina j como 0
+    enquanto j < 10 faça
+        j += 1
+        se j % 2 == 0 então
+            continue
+        fim
+        soma += j
+    fim
+    mostre soma, j
+    # comparação entre tipos que não se comparam: o erro tem de ser o mesmo
+    tente
+        se lista < 3 então
+            mostre "?"
+        fim
+    capture e3
+        mostre e3.código, e3.mensagem
+    fim
+fim
+bordas()

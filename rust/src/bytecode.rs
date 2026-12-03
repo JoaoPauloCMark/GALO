@@ -93,6 +93,20 @@ pub mod op {
     pub const ARG_MISSING: u32 = 62;
     pub const MAX_OP: u32 = 62;
 
+    // Opcodes internos da VM nativa: nunca aparecem num .galoc (o carregador recusa tudo acima de
+    // MAX_OP). Ficam só na cópia acelerada do código (Codigo::rapido), onde substituem a primeira
+    // instrução de uma sequência comum; as instruções seguintes continuam lá, intactas.
+    /// `LOAD_LOCAL a; CONST c; ADD|SUB; STORE_LOCAL a` (a += c, a -= c)
+    pub const Q_SOMA_LOCAL: u32 = 100;
+    /// `LOAD_LOCAL a; LOAD_LOCAL b; INDEX` (a[b])
+    pub const Q_INDICE_LOCAIS: u32 = 101;
+    /// `LOAD_LOCAL a; LOAD_LOCAL b; <comparação>; JUMP_IF_FALSE`
+    pub const Q_COMPARA_LOCAIS: u32 = 102;
+    /// `LOAD_LOCAL a; CONST c; <comparação>; JUMP_IF_FALSE`
+    pub const Q_COMPARA_CONST: u32 = 103;
+    /// `LOAD_LOCAL a; CONST k; INDEX` (a[1], partes[2]...)
+    pub const Q_INDICE_CONST: u32 = 104;
+
     pub const NOMES: [&str; 63] = [
         "NOP", "CONST", "POP", "DUP", "LOAD_LOCAL", "STORE_LOCAL", "LOAD_CELL", "STORE_CELL", "MAKE_CELL",
         "BOX_LOCAL", "LOAD_FREE", "STORE_FREE", "LOAD_GLOBAL", "STORE_GLOBAL", "DEFINE_GLOBAL", "ADD", "SUB",
@@ -204,6 +218,8 @@ pub struct Codigo {
     pub cache_campos: OnceCell<Box<[std::cell::Cell<(u64, u32)>]>>,
     /// Profundidade máxima da pilha de operandos (None = bytecode que desequilibra a pilha).
     pub profundidade: OnceCell<Option<usize>>,
+    /// Cópia do código com sequências comuns fundidas (ver `acelerar`); é o que a VM executa.
+    pub rapido: OnceCell<Box<[u32]>>,
 }
 
 impl Codigo {
@@ -228,6 +244,7 @@ impl Codigo {
             ligacao: RefCell::new(None),
             cache_campos: OnceCell::new(),
             profundidade: OnceCell::new(),
+            rapido: OnceCell::new(),
         }
     }
     /// Quantos operandos, no máximo, este código empilha além das variáveis locais.
@@ -245,6 +262,11 @@ impl Codigo {
     }
     pub fn keys(&self) -> &Vec<String> {
         self.keys.get_or_init(|| self.names.iter().map(|n| canonico(n)).collect())
+    }
+    /// O código que a VM executa: o original com sequências comuns fundidas (mesmas posições).
+    #[inline]
+    pub fn rapido(&self) -> &[u32] {
+        self.rapido.get_or_init(|| acelerar(&self.code))
     }
     pub fn typed(&self) -> bool {
         *self.typed.get_or_init(|| self.param_types.iter().any(|s| s.is_some()))
@@ -810,6 +832,38 @@ pub fn verify(co: &Codigo, arquivo: &str, pai: Option<&Codigo>, module_count: us
 /// empilhar e desempilhar sem conferências. Por isso a análise também recusa (None) qualquer
 /// código que desempilhe mais do que empilhou, que chegue a uma mesma instrução com alturas
 /// impossíveis de limitar, que passe do fim do código ou use índices inexistentes.
+/// Cópia do código em que a primeira instrução de algumas sequências comuns vira um opcode
+/// interno que faz a sequência inteira de uma vez (com caminho rápido para inteiros e listas).
+/// Só a primeira instrução muda: um desvio que caia no meio da sequência encontra as instruções
+/// originais, e quando o caminho rápido não se aplica o opcode interno faz só o que a primeira
+/// instrução faria. As posições não mudam (erros, rastros e caches por instrução continuam valendo).
+pub fn acelerar(code: &[u32]) -> Box<[u32]> {
+    use op::*;
+    let mut q = code.to_vec();
+    let n = code.len() / 2;
+    let o = |k: usize| code[2 * k];
+    let a = |k: usize| code[2 * k + 1];
+    let comparacao = |x: u32| matches!(x, LT | LE | GT | GE | EQ | NE);
+    for k in 0..n {
+        if o(k) != LOAD_LOCAL {
+            continue;
+        }
+        let tem = |m: usize| k + m < n;
+        if tem(3) && o(k + 1) == CONST && (o(k + 2) == ADD || o(k + 2) == SUB) && o(k + 3) == STORE_LOCAL && a(k + 3) == a(k) {
+            q[2 * k] = Q_SOMA_LOCAL;
+        } else if tem(3) && o(k + 1) == LOAD_LOCAL && comparacao(o(k + 2)) && o(k + 3) == JUMP_IF_FALSE {
+            q[2 * k] = Q_COMPARA_LOCAIS;
+        } else if tem(3) && o(k + 1) == CONST && comparacao(o(k + 2)) && o(k + 3) == JUMP_IF_FALSE {
+            q[2 * k] = Q_COMPARA_CONST;
+        } else if tem(2) && o(k + 1) == LOAD_LOCAL && o(k + 2) == INDEX {
+            q[2 * k] = Q_INDICE_LOCAIS;
+        } else if tem(2) && o(k + 1) == CONST && o(k + 2) == INDEX {
+            q[2 * k] = Q_INDICE_CONST;
+        }
+    }
+    q.into_boxed_slice()
+}
+
 pub fn profundidade_pilha(co: &Codigo) -> Option<usize> {
     use op::*;
     const LIMITE: i64 = 1 << 20;

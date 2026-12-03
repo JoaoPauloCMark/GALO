@@ -323,6 +323,14 @@ tradução direta do de referência (mesmos tokens, mesma AST, mesmas mensagens)
   acontece com um `.galoc` adulterado, que vira um erro interno, não uma queda. Com a análise
   feita, o laço principal empilha e desempilha sem testar limites: o espaço é reservado uma vez
   por quadro.
+* **Código acelerado (*quickening*).** Na primeira execução de cada função a VM faz uma cópia do
+  bytecode (`Codigo::rapido`) em que a primeira instrução de algumas sequências comuns vira um
+  opcode interno que faz a sequência inteira: `i += 1`, `lista[i]`, `lista[1]` e comparação seguida
+  do desvio do `se`/`enquanto` (`i < j`, `n < 2`). Só a primeira instrução muda, então um desvio
+  para o meio da sequência encontra as instruções originais; fora do caso rápido (outros tipos,
+  índice fora da lista), o opcode interno faz só o que a primeira instrução faria. O `.galoc` não
+  muda (o carregador recusa opcodes internos) e posições, erros e caches continuam valendo.
+  `variável.campo` de registro também é feito de uma vez, sem copiar o registro.
 * **Caminhos rápidos:** aritmética e comparações entre inteiros e decimais sem chamadas;
   comparação seguida de desvio (`se`, `enquanto`) numa só etapa; laço `para ... de ... até` que
   grava a variável direto; campos de registro com cache por instrução, indexado pelo tipo do

@@ -583,6 +583,31 @@ impl Vm {
         }
     }
 
+    /// Comparação entre dois inteiros ou dois decimais (o mesmo resultado das instruções LT...NE);
+    /// None para os outros tipos, que seguem pelo caminho geral.
+    #[inline(always)]
+    fn comparar_rapido(o: u32, a: &Valor, b: &Valor) -> Option<bool> {
+        match (a, b) {
+            (Valor::Int(x), Valor::Int(y)) => Some(match o {
+                op::LT => x < y,
+                op::LE => x <= y,
+                op::GT => x > y,
+                op::GE => x >= y,
+                op::EQ => x == y,
+                _ => x != y,
+            }),
+            (Valor::Dec(x), Valor::Dec(y)) => Some(match o {
+                op::LT => x < y,
+                op::LE => x <= y,
+                op::GT => x > y,
+                op::GE => x >= y,
+                op::EQ => x == y,
+                _ => x != y,
+            }),
+            _ => None,
+        }
+    }
+
     /// O laço principal: roda até o quadro `stop` retornar ou um erro acontecer.
     fn rodar(&mut self, stop: usize) -> Res<Valor> {
         let mut fi: usize;
@@ -604,7 +629,7 @@ impl Vm {
                 #[allow(unused_unsafe)]
                 let f: &Closure = unsafe { solto(&*q.func) };
                 code = &f.code;
-                ins = &code.code;
+                ins = code.rapido();
                 lig = &f.lig;
                 cells = &f.cells;
                 match code.profundidade() {
@@ -695,7 +720,93 @@ impl Vm {
             let arg = *ins.get_unchecked(pc + 1) as usize;
             pc += 2;
             match o {
+                // ---- sequências fundidas (Codigo::rapido); sem o caminho rápido, fazem só o
+                // LOAD_LOCAL da primeira instrução e o resto segue pelas instruções originais
+                op::Q_SOMA_LOCAL => {
+                    // a += c / a -= c com inteiros
+                    if let (Valor::Int(x), Const::V(Valor::Int(c))) =
+                        (&*self.em(base + arg), code.consts.get_unchecked(*ins.get_unchecked(pc + 1) as usize))
+                    {
+                        let r = if *ins.get_unchecked(pc + 2) == op::ADD { x.checked_add(*c) } else { x.checked_sub(*c) };
+                        if let Some(r) = r {
+                            *self.em(base + arg) = Valor::Int(r);
+                            pc += 6;
+                            continue;
+                        }
+                    }
+                    let v = self.em(base + arg).copia();
+                    self.empilhar(v);
+                }
+                op::Q_INDICE_LOCAIS | op::Q_INDICE_CONST => {
+                    // lista[i] (i local ou constante), sem copiar a referência da lista
+                    let p = self.pilha.as_ptr();
+                    let indice: &Valor = if o == op::Q_INDICE_LOCAIS {
+                        &*p.add(base + *ins.get_unchecked(pc + 1) as usize)
+                    } else {
+                        match code.consts.get_unchecked(*ins.get_unchecked(pc + 1) as usize) {
+                            Const::V(v) => v,
+                            _ => &Valor::Nulo,
+                        }
+                    };
+                    let item = match (&*p.add(base + arg), indice) {
+                        (Valor::Lista(l), Valor::Int(k)) => {
+                            let itens = l.itens.borrow();
+                            if *k > 0 && (*k as usize) <= itens.len() {
+                                Some(itens[*k as usize - 1].copia())
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    };
+                    if let Some(v) = item {
+                        pc += 4;
+                        self.empilhar(v);
+                        continue;
+                    }
+                    let v = self.em(base + arg).copia();
+                    self.empilhar(v);
+                }
+                op::Q_COMPARA_LOCAIS | op::Q_COMPARA_CONST => {
+                    // a < b (ou <=, >, >=, ==, !=) seguido do desvio do se/enquanto
+                    let p = self.pilha.as_ptr();
+                    let a = &*p.add(base + arg);
+                    let b: &Valor = if o == op::Q_COMPARA_LOCAIS {
+                        &*p.add(base + *ins.get_unchecked(pc + 1) as usize)
+                    } else {
+                        match code.consts.get_unchecked(*ins.get_unchecked(pc + 1) as usize) {
+                            Const::V(v) => v,
+                            _ => &Valor::Nulo,
+                        }
+                    };
+                    if let Some(r) = Self::comparar_rapido(*ins.get_unchecked(pc + 2), a, b) {
+                        pc = if r { pc + 6 } else { *ins.get_unchecked(pc + 5) as usize };
+                        continue;
+                    }
+                    let v = self.em(base + arg).copia();
+                    self.empilhar(v);
+                }
                 op::LOAD_LOCAL => {
+                    // fusão com o GET_FIELD seguinte (`variável.campo` de um registro cujo tipo já
+                    // está no cache da instrução): empilha só o valor do campo, sem copiar o registro
+                    if *ins.get_unchecked(pc) == op::GET_FIELD {
+                        let campo = match &*self.em(base + arg) {
+                            Valor::Registro(r) => {
+                                let (id, i) = code.cache_campo(pc / 2).get();
+                                if id == r.tipo.id && i & CACHE_METODO == 0 {
+                                    r.valores.borrow().get(i as usize).map(|v| v.copia())
+                                } else {
+                                    None
+                                }
+                            }
+                            _ => None,
+                        };
+                        if let Some(v) = campo {
+                            pc += 2;
+                            self.empilhar(v);
+                            continue;
+                        }
+                    }
                     let v = self.em(base + arg).copia();
                     self.empilhar(v);
                 }
@@ -857,7 +968,9 @@ impl Vm {
                         (Valor::Int(x), Valor::Int(y)) => x == y,
                         (Valor::Texto(x), Valor::Texto(y)) => x.s == y.s,
                         (Valor::Bool(x), Valor::Bool(y)) => x == y,
-                        (Valor::Nulo, Valor::Nulo) => true,
+                        (Valor::Dec(x), Valor::Dec(y)) => x == y,
+                        // nulo só é igual a nulo (comparar com `nulo` é comum: fim de lista ligada, árvore)
+                        (Valor::Nulo, outro) | (outro, Valor::Nulo) => matches!(outro, Valor::Nulo),
                         _ => {
                             let a2 = a.clone();
                             t!(equals(&a2, &b))
@@ -1012,20 +1125,23 @@ impl Vm {
                         (Valor::Lista(l), Valor::Int(k)) => {
                             let itens = l.itens.borrow();
                             if *k > 0 && (*k as usize) <= itens.len() {
-                                Some(itens[*k as usize - 1].clone())
+                                Some(itens[*k as usize - 1].copia())
                             } else {
                                 None
                             }
                         }
                         _ => None,
                     };
-                    let r = match rapido {
-                        Some(v) => v,
-                        None => {
-                            let o2 = o.clone();
-                            t!(ops::index_get(&o2, &i))
+                    if let Some(v) = rapido {
+                        // caminho rápido: só a referência da lista e um inteiro saem da pilha
+                        if let Valor::Lista(l) = std::mem::replace(self.topo(), v) {
+                            drop(l);
                         }
-                    };
+                        std::mem::forget(i);
+                        continue;
+                    }
+                    let o2 = o.clone();
+                    let r = t!(ops::index_get(&o2, &i));
                     *self.topo() = r;
                 }
                 op::STORE_INDEX => {
@@ -1033,12 +1149,18 @@ impl Vm {
                     let i = self.pop();
                     let obj = self.pop();
                     if let (Valor::Lista(l), Valor::Int(k)) = (&obj, &i) {
+                        let k = *k;
                         l.recebe(&v);
                         let mut itens = l.itens.borrow_mut();
-                        if *k > 0 && (*k as usize) <= itens.len() {
-                            let antigo = std::mem::replace(&mut itens[*k as usize - 1], v);
+                        if k > 0 && (k as usize) <= itens.len() {
+                            let antigo = std::mem::replace(&mut itens[k as usize - 1], v);
                             drop(itens);
-                            drop(antigo);
+                            descartar(antigo);
+                            // o índice é um inteiro; da lista, só a referência sai da pilha
+                            std::mem::forget(i);
+                            if let Valor::Lista(l) = obj {
+                                drop(l);
+                            }
                             continue;
                         }
                     }
@@ -1224,8 +1346,12 @@ impl Vm {
                     }
                 }
                 op::BUILD_LIST => {
+                    // move os `arg` valores do topo da pilha para a lista nova (sem o Drain)
                     let inicio = self.pilha.len() - arg;
-                    let itens: Vec<Valor> = self.pilha.drain(inicio..).collect();
+                    let mut itens: Vec<Valor> = Vec::with_capacity(arg);
+                    std::ptr::copy_nonoverlapping(self.pilha.as_ptr().add(inicio), itens.as_mut_ptr(), arg);
+                    itens.set_len(arg);
+                    self.pilha.set_len(inicio);
                     self.empilhar(Valor::lista(itens));
                 }
                 op::BUILD_MAP => {
@@ -1337,7 +1463,10 @@ impl Vm {
                                 if let Some(campo) = valores.get_mut(i) {
                                     let antigo = std::mem::replace(campo, v);
                                     drop(valores);
-                                    drop(antigo);
+                                    descartar(antigo);
+                                    if let Valor::Registro(r) = obj {
+                                        drop(r);
+                                    }
                                     continue;
                                 }
                             }

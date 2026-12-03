@@ -188,7 +188,11 @@ pub fn exige(fname: &str, pos: usize, v: &Valor, tipos: &[&str]) -> Res<Valor> {
     ))
 }
 
+#[inline]
 pub fn exige_inteiro(fname: &str, pos: usize, v: &Valor) -> Res<()> {
+    if matches!(v, Valor::Int(_) | Valor::Grande(_)) {
+        return Ok(());
+    }
     exige(fname, pos, v, &["inteiro"]).map(|_| ())
 }
 

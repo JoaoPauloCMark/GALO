@@ -222,7 +222,12 @@ fn fatia(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     match col {
         Valor::Texto(t) => {
             let (x, y) = limites_fatia(t.n, &a[1], fim);
-            Ok(Valor::texto(if x < y { t.fatia(x, y) } else { String::new() }))
+            if x >= y {
+                return Ok(Valor::texto(""));
+            }
+            // direto da fatia de bytes, com a quantidade de caracteres já conhecida (y - x)
+            let (ia, ib) = (t.byte_de(x), t.byte_de(y));
+            Ok(Valor::Texto(Rc::new(Texto { s: Cadeia::de(&t.s[ia..ib]), n: y - x })))
         }
         Valor::Lista(l) => {
             let itens = l.itens.borrow();
