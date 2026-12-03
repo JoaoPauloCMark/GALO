@@ -8,7 +8,7 @@ Pacotes:
     galo.lsp       -> servidor Language Server Protocol para editores
 """
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 # Versão do formato binário .galoc. Incrementada sempre que o formato muda
 # de forma incompatível.

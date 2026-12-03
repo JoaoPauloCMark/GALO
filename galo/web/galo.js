@@ -16,7 +16,7 @@
 (function (global) {
   'use strict';
 
-  const VERSAO = '0.3.1';
+  const VERSAO = '0.3.2';
   const VERSAO_BYTECODE = 2;
   const MAX_POW_BITS = 1 << 26;
 
