@@ -1,0 +1,163 @@
+# Listas só de inteiros, só de decimais ou só de booleanos: a VM nativa as guarda compactas e
+# muda para a forma geral quando entra um item de outro tipo. Para o programa nada muda: a saída
+# tem de ser a mesma da implementação de referência (com o JIT ligado ou não).
+
+# ---------------------------------------------------------------- criação
+defina zeros como nova_lista(4, 0)
+defina metades como nova_lista(3, 0.5)
+defina marcas como nova_lista(3, verdadeiro)
+defina literal como [3, 1, 2]
+defina vazia como []
+mostre zeros, metades, marcas, literal, vazia
+mostre tamanho(zeros), tamanho(vazia), tipo(zeros), tipo(metades[1]), tipo(marcas[2])
+
+# ---------------------------------------------------------------- mudar de forma
+adicionar(vazia, 7)
+adicionar(vazia, 8)
+mostre "inteiros", vazia
+adicionar(vazia, "nove")
+mostre "mista", vazia, vazia[3]
+zeros[2] = "dois"
+mostre "texto no meio", zeros
+metades[1] = 1
+mostre "inteiro em decimais", metades, tipo(metades[1])
+marcas[3] = nulo
+mostre "nulo em booleanos", marcas
+defina grande como [1, 2, 3]
+grande[2] = 2 ^ 70
+mostre "inteiro grande", grande, grande[2] + 1
+defina aninhada como [1, 2]
+aninhada[1] = [3, 4]
+aninhada[1][2] = 40
+mostre "lista dentro", aninhada
+defina dec como [1.5, 2.5]
+adicionar(dec, 3)
+mostre "mistura de números", dec, tipo(dec[3])
+
+# ---------------------------------------------------------------- operações
+defina a como [5, 3, 9, 1]
+defina b como [2.5, -0.0, 0.0, -1.25]
+mostre ordenar(a), ordenar(b), a, b
+mostre a + [10], a + [1.5], [] + a, a + ["x"]
+mostre fatia(a, 2, 3), fatia(b, 1, 2), fatia(a, 5, 9)
+mostre 9 em a, 4 em a, 2.5 em b, verdadeiro em [falso, falso]
+mostre a == [5, 3, 9, 1], a == [5, 3, 9, 1.0], [verdadeiro] == [1], b == [2.5, 0.0, -0.0, -1.25]
+mostre primeiro(a), último(a), obter(a, 2), obter(a, -1), obter(a, 9, "nada")
+inserir(a, 1, 0)
+inserir(a, 3, 7.5)
+mostre "inserir", a
+defina c como [1, 2, 3, 4]
+remover(c, 2)
+mostre "remover", c, remover_valor(c, 4), c
+defina copia como copiar(c)
+copia[1] = 100
+mostre "cópia", c, copia
+limpar(c)
+adicionar(c, falso)
+mostre "limpar", c
+mostre juntar([1, 2, 3], "-"), juntar([1.5, 2.0], " "), juntar([verdadeiro, falso], ",")
+mostre soma([1, 2, 3]), soma([0.5, 0.25]), máximo([4, 8, 2]), mínimo([2.5, 1.5])
+mostre mapear([1, 2, 3], função(x) retorne x * 2 fim), filtrar([1.5, 2.5, 3.5], função(x) retorne x > 2 fim)
+mostre ordenar_por([3, 1, 2], função(x) retorne -x fim)
+mostre para_json([1, 2, 3]), para_json([0.5, 1.0]), para_json([verdadeiro, falso])
+mostre texto([1, 2]), texto([0.1, 0.2]), texto([falso])
+
+# ---------------------------------------------------------------- percorrer enquanto muda
+defina p como [1, 2, 3]
+defina vistos como []
+para cada x em p faça
+    adicionar(vistos, x)
+    p[1] = x * 10
+    adicionar(p, x)
+fim
+mostre "percorrer", vistos, p
+defina q como [1.5, 2.5]
+para cada i, x em q faça
+    q[i] = "trocado"
+    mostre i, x
+fim
+mostre q
+
+# ---------------------------------------------------------------- laços longos (o JIT compila)
+função crivo(n)
+    defina primo como nova_lista(n + 1, verdadeiro)
+    defina quantos como 0
+    para i de 2 até n faça
+        se primo[i + 1] então
+            quantos += 1
+            defina k como i * i
+            enquanto k <= n faça
+                primo[k + 1] = falso
+                k += i
+            fim
+        fim
+    fim
+    retorne quantos
+fim
+mostre "crivo", crivo(30000)
+
+função soma_dec(n)
+    defina v como nova_lista(n, 0.0)
+    para i de 1 até n faça
+        v[i] = i / 4
+    fim
+    defina s como 0.0
+    para i de 1 até n faça
+        s += v[i]
+    fim
+    retorne s
+fim
+mostre "soma decimais", soma_dec(5000)
+
+# uma lista compacta que vira geral no meio de um laço compilado
+função muda_no_laco(n)
+    defina v como nova_lista(n, 0)
+    para i de 1 até n faça
+        se i == n - 10 então
+            v[i] = "meio"
+        senão
+            v[i] = i
+        fim
+    fim
+    defina total como 0
+    para i de 1 até n faça
+        se tipo(v[i]) == "inteiro" então
+            total += v[i]
+        fim
+    fim
+    retorne [total, v[n - 10], tamanho(v)]
+fim
+mostre "muda no laço", muda_no_laco(3000)
+
+# a mesma função com listas compactas de tipos diferentes
+função soma_lista(v)
+    defina s como 0
+    para i de 1 até tamanho(v) faça
+        s = s + v[i]
+    fim
+    retorne s
+fim
+defina ints como nova_lista(2000, 3)
+defina decs como nova_lista(2000, 0.5)
+defina gerais como [1, 2.5, 3]
+mostre "várias", soma_lista(ints), soma_lista(decs), soma_lista(gerais), soma_lista(ints)
+
+função inverte(v)
+    defina i como 1
+    defina j como tamanho(v)
+    enquanto i < j faça
+        defina t como v[i]
+        v[i] = v[j]
+        v[j] = t
+        i += 1
+        j -= 1
+    fim
+    retorne v
+fim
+defina r como []
+para i de 1 até 3000 faça
+    adicionar(r, i % 7)
+fim
+inverte(r)
+mostre "inverte", fatia(r, 1, 10), soma(r)
+mostre "fim das listas"

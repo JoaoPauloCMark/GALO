@@ -330,7 +330,12 @@ tradução direta do de referência (mesmos tokens, mesma AST, mesmas mensagens)
   ASCII são compartilhados.
 * **`para cada` sem cópia:** o laço percorre um instantâneo da lista, como na referência, mas
   em vez de copiar a lista compartilha o vetor dela (`Itens`); só uma escrita na lista *durante*
-  o laço faz a cópia.
+  o laço faz a cópia (depois do laço, a primeira escrita a devolve à lista, sem copiar).
+* **Listas compactas:** uma lista só de inteiros, só de decimais ou só de booleanos guarda os
+  números soltos (`Vetor`: 8, 8 e 1 byte por item, sem contagem de referências). `nova_lista` com
+  um desses valores, uma lista escrita só com eles e uma lista vazia que recebe um deles nascem
+  assim; um item de outro tipo torna a lista geral, de uma vez. O programa não vê diferença: os
+  itens continuam sendo `Valor` para todo o resto.
 * **Uma pilha de valores** para todas as chamadas: cada quadro guarda onde começam as suas
   variáveis, e chamada e retorno trocam de quadro sem sair do laço principal.
 * **Pilha sem conferências, com segurança.** Na primeira execução de cada código, uma análise
@@ -355,11 +360,71 @@ tradução direta do de referência (mesmos tokens, mesma AST, mesmas mensagens)
   função passa da pilha para o quadro sem mexer na contagem de referências, e o que a VM precisa
   ao entrar numa função (parâmetros, espaço de pilha, código acelerado) é calculado uma vez.
 * **Ctrl+C e coleta** são conferidos num único indicador, nos desvios para trás e nas chamadas.
+* **Compilação para código de máquina (JIT, `rust/src/jit/`).** O interpretador conta voltas de
+  laço e chamadas de cada função; passado um limite (1000), a função vai para código de máquina,
+  gerado com o Cranelift. Ver a seção a seguir.
 * **Servidor web:** uma *thread* por conexão (HTTP/1.1 com *keep-alive*) entrega os pedidos à
   *thread* da VM, que executa o código GALO de um pedido por vez. O aceite é bloqueante (acorda
   assim que chega uma conexão; para encerrar, o servidor liga `parar` e conecta em si mesmo), e as
   *threads* de conexão são reaproveitadas: quem termina uma conexão fica ociosa (até 64, por até
   60 s) esperando a próxima, porque criar uma *thread* custa mais que o resto de um pedido simples.
+
+### JIT (código de máquina)
+
+O interpretador continua sendo a base, e o código de máquina é um acelerador dele. Nada muda para
+quem usa a linguagem: o mesmo `.galoc`, a mesma saída, os mesmos erros e linhas.
+
+* **Mesmo quadro.** O código compilado usa o quadro de pilha da VM: as variáveis locais ficam nos
+  mesmos lugares e estão sempre em dia lá (cada atribuição grava; o tipo só quando muda).
+  Inteiros, decimais e booleanos de tipo conhecido também ficam soltos em registradores. A pilha
+  de operandos é virtual (valores SSA) e só vai para a memória numa saída.
+* **Entradas e saídas.** O interpretador entra no começo da função e no cabeçalho de um laço; na
+  entrada, o código confere os tipos que supôs (senão recusa e o interpretador continua). Quando o
+  código compilado não deve continuar (instrução rara, estouro de inteiro, tipo diferente do
+  suposto), ele grava a pilha virtual no quadro e devolve ao interpretador a instrução onde
+  continuar; erros vão para o interpretador já com o pc certo, para as linhas e o `tente`
+  funcionarem como sempre. Os blocos de saída são frios, sem chamadas, e saídas iguais dividem o
+  mesmo bloco: o que precisaria de uma função de apoio (a caixa do iterador de um `para`, a
+  referência a mais de um valor emprestado) vai numa lista de ajustes que o Rust aplica depois
+  (`aplicar_ajustes`). No programa principal, que roda uma vez, só o laço mais externo em volta
+  do ponto de entrada é compilado.
+* **Tipos.** Uma análise de fluxo sobre o bytecode (com variáveis vivas) dá o tipo de cada
+  variável e posição da pilha na entrada de cada bloco: constantes, contas entre tipos conhecidos,
+  contadores de `para`, e o tipo dos parâmetros na hora da compilação. Antes de compilar, uma
+  janela de 1000 voltas (ou entradas) roda no interpretador anotando os tipos que passam em cada
+  leitura de lista, campo, chamada ou global (`Vm::rodar::<true>`: o quadro roda o bytecode sem
+  fusões e cada leitura anota o tipo do resultado; o interpretador comum, `rodar::<false>`, não
+  tem nada disso). A janela também é cronometrada: muito tempo por volta (descontado o tempo em
+  código compilado e compilando) quer dizer trabalho na biblioteca, e aí não vale compilar. O
+  código é compilado com otimizações e supõe os tipos vistos, conferindo-os. Uma suposição que
+  falha volta ao interpretador e é anotada; depois de algumas, a função é recompilada sem ela.
+* **Trechos puros.** Contas, comparações, leituras de variáveis e campos de um registro já
+  conferido não têm efeito: o interpretador pode refazê-las. Num trecho assim, estouro de inteiro e
+  resultado decimal não finito são conferidos uma vez só no fim, e qualquer conferência que falhe
+  sai para o interpretador no começo do trecho.
+* **Chamadas.** De função compilada para função compilada, o próprio código gerado empilha o
+  quadro da VM, chama o código da outra e desempilha no `retorne` (o layout de `Vec` usado para
+  isso é descoberto e conferido na execução). Quando a função chamada é a que uma global guardava
+  na compilação (recursão, por exemplo), o que viria dela (código, número de variáveis, ligação)
+  vira constante, conferida pelo endereço da função. Funções pequenas e puras (só contas com os
+  parâmetros) são embutidas no código de quem chama; `raiz` vira a instrução do processador.
+  Funções internas são chamadas por uma função de apoio.
+* **Listas, registros e globais** são lidos e gravados direto quando o caso é o comum (lista
+  própria e sem empréstimo, índice dentro dos limites; registro do tipo que o interpretador viu);
+  o resto vai para funções de apoio (`ajuda.rs`), que fazem o mesmo que o interpretador. Listas
+  só de inteiros, só de decimais ou só de booleanos são compactas (`Vetor`, em `valores.rs`: 8, 8
+  e 1 byte por item, sem contagem de referências; um item de outro tipo torna a lista geral): o
+  código compilado lê e grava o número solto, e uma lista já conferida numa variável não é
+  conferida de novo no mesmo trecho.
+* **Memória executável** (`memoria.rs`): escrita e execução nunca ao mesmo tempo (W^X); no macOS
+  com Apple Silicon, `MAP_JIT`. Se o sistema não permitir, a GALO segue só com o interpretador.
+
+`GALO_JIT=0` desliga; `GALO_JIT=sempre` compila na primeira chamada ou volta de laço (as baterias
+de teste rodam assim, para que todo caminho passe pelo código compilado). Para investigar:
+`GALO_JIT_RELATORIO=1` (contagens), `=2` (cada compilação, com o tempo), `=3` (cada saída);
+`GALO_JIT_TIPOS=1` (tipos supostos); `GALO_JIT_CLIF=1` ou `2` (a representação intermediária do
+Cranelift antes e depois das otimizações); `GALO_JIT_DUMP=<pasta>` (o código de máquina, para
+`objdump -D -b binary -mi386:x86-64`).
 
 ## Biblioteca padrão
 

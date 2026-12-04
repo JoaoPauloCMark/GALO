@@ -13,7 +13,8 @@ pega a maioria das regressões: um caminho rápido que deixou de ser usado, uma 
 
 A GALO usada vem de `GALO` (padrão: rust/target/release/galo); o valgrind, de `VALGRIND` ou do
 PATH. Só conta o que roda a partir de `galo::cli::main` (fica de fora o carregador dinâmico do
-sistema, que muda de uma distribuição para outra). A versão do compilador Rust também mexe nas
+sistema, que muda de uma distribuição para outra), e com o JIT desligado (`GALO_JIT=0`): a guarda
+protege o interpretador e a biblioteca; o código compilado é medido em tempo, por `rodar.py`. A versão do compilador Rust também mexe nas
 contagens: a base guarda a versão usada (`_rustc`), e a integração contínua compila com ela;
 ao trocar de versão, confira e regrave a base.
 """
@@ -91,6 +92,9 @@ def contar(arq: Path) -> int:
             cwd=arq.parent,
             capture_output=True,
             text=True,
+            # o interpretador (o JIT compila durante a execução, e a contagem da compilação muda
+            # com a versão do Cranelift; o desempenho dele é medido em tempo, por rodar.py)
+            env=dict(os.environ, GALO_JIT="0"),
         )
     if r.returncode != 0:
         raise SystemExit(f"guarda: {arq.name} falhou (código {r.returncode}):\n{r.stderr[-2000:]}")

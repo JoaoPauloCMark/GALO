@@ -92,9 +92,9 @@ pub fn op_add(a: &Valor, b: &Valor) -> Res<Valor> {
             Ok(Valor::Texto(Rc::new(Texto { s: Cadeia::juntar(&x.s, &y.s), n: x.n + y.n, hash: std::cell::Cell::new(0) })))
         }
         (Valor::Lista(x), Valor::Lista(y)) => {
-            let mut v = x.itens.borrow().to_vec();
-            v.extend(y.itens.borrow().iter().cloned());
-            Ok(Valor::lista(v))
+            let mut v: crate::valores::Vetor = (**x.itens.borrow()).clone();
+            v.extend_from(&y.itens.borrow());
+            Ok(Valor::lista_de(v))
         }
         _ => Err(binop_error("+", a, b)),
     }
@@ -576,7 +576,7 @@ pub fn index_get(obj: &Valor, idx: &Valor) -> Res<Valor> {
         Valor::Lista(l) => {
             let itens = l.itens.borrow();
             let i = position(itens.len(), idx, "lista", false)?;
-            Ok(itens[i].clone())
+            Ok(itens.get(i).unwrap_or(Valor::Nulo))
         }
         Valor::Texto(t) => {
             let i = position(t.n, idx, "texto", false)?;
@@ -607,7 +607,7 @@ pub fn index_set(obj: &Valor, idx: &Valor, valor: Valor) -> Res<()> {
             let n = l.itens.borrow().len();
             let i = position(n, idx, "lista", true)?;
             l.recebe(&valor);
-            let antigo = std::mem::replace(&mut l.itens.borrow_mut()[i], valor);
+            let antigo = l.itens.borrow_mut().trocar(i, valor);
             drop(antigo);
             Ok(())
         }
@@ -629,7 +629,7 @@ pub fn make_iter(v: &Valor, dois: bool) -> Res<Valor> {
             let itens = match l.itens.try_borrow_mut() {
                 Ok(mut i) => i.instantaneo(),
                 // emprestada em outro lugar (não deveria acontecer): copia, como antes
-                Err(_) => Rc::new(l.itens.borrow().to_vec()),
+                Err(_) => Rc::new((**l.itens.borrow()).clone()),
             };
             if dois {
                 Iterador::ListaPares { itens, pos: 0 }

@@ -151,6 +151,20 @@ pub fn ordenar_estavel<T: Clone>(v: &mut Vec<T>, lt: &dyn Fn(&T, &T) -> bool) {
 
 fn ordenar(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
     let l = exige_lista("ordenar", 1, &a[0])?;
+    // listas compactas de números: ordena os números soltos (mesmo resultado)
+    match &**l.itens.borrow() {
+        crate::valores::Vetor::Inteiros(v) => {
+            let mut v = v.clone();
+            v.sort_unstable();
+            return Ok(Valor::lista_de(crate::valores::Vetor::Inteiros(v)));
+        }
+        crate::valores::Vetor::Decimais(v) => {
+            let mut v = v.clone();
+            ordenar_estavel(&mut v, &|x: &f64, y: &f64| x < y);
+            return Ok(Valor::lista_de(crate::valores::Vetor::Decimais(v)));
+        }
+        _ => {}
+    }
     let mut itens = l.itens.borrow().to_vec();
     check_sortable("ordenar", &itens)?;
     ordenar_estavel(&mut itens, &menor);
@@ -173,7 +187,7 @@ fn ordenar_por(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
 
 pub fn copia_rasa(v: &Valor) -> Valor {
     match v {
-        Valor::Lista(l) => Valor::lista(l.itens.borrow().to_vec()),
+        Valor::Lista(l) => Valor::lista_de((**l.itens.borrow()).clone()),
         Valor::Mapa(m) => Valor::mapa(m.m.borrow().copia()),
         _ => v.clone(),
     }
@@ -217,11 +231,12 @@ fn nova_lista(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
         _ => return Err(erro("G320", "Memória insuficiente para continuar a execução.")),
     };
     let valor = a.get(1).cloned().unwrap_or(Valor::Nulo);
-    let itens: Vec<Valor> = match &valor {
-        Valor::Lista(_) | Valor::Mapa(_) => (0..n).map(|_| copia_rasa(&valor)).collect(),
-        _ => vec![valor; n],
+    let itens = match &valor {
+        Valor::Lista(_) | Valor::Mapa(_) => crate::valores::Vetor::de_valores((0..n).map(|_| copia_rasa(&valor)).collect()),
+        // números e booleanos: lista compacta
+        _ => crate::valores::Vetor::repetido(n, &valor),
     };
-    Ok(Valor::lista(itens))
+    Ok(Valor::lista_de(itens))
 }
 
 fn mapear(vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
@@ -383,7 +398,7 @@ fn obter(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
                 let k = *k;
                 if k != 0 && -n <= k && k <= n {
                     let i = if k > 0 { k - 1 } else { n + k };
-                    return Ok(itens[i as usize].clone());
+                    return Ok(itens.get(i as usize).unwrap_or(Valor::Nulo));
                 }
             }
             Ok(padrao)

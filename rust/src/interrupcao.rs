@@ -20,6 +20,11 @@ pub fn instalar() {
     });
 }
 
+/// Endereço do indicador geral (o código compilado o lê nas voltas de laço).
+pub fn endereco_atencao() -> *const u8 {
+    ATENCAO.as_ptr() as *const u8
+}
+
 #[inline(always)]
 pub fn atencao() -> bool {
     ATENCAO.load(Ordering::Relaxed)

@@ -226,6 +226,8 @@ pub struct Codigo {
     pub profundidade: OnceCell<Option<usize>>,
     /// O que a VM usa ao entrar na função (calculado na primeira chamada).
     pub entrada: OnceCell<Entrada>,
+    /// Contagem até compilar e o código de máquina (ver `jit`).
+    pub jit: crate::jit::EstadoJit,
 }
 
 /// O que a VM precisa ao entrar numa função, calculado uma vez por código.
@@ -264,6 +266,7 @@ impl Codigo {
             cache_campos: OnceCell::new(),
             profundidade: OnceCell::new(),
             entrada: OnceCell::new(),
+            jit: Default::default(),
         }
     }
     /// Quantos operandos, no máximo, este código empilha além das variáveis locais.

@@ -1,0 +1,411 @@
+# Bordas do código compilado (JIT) da VM nativa: laços e chamadas que rodam muitas vezes, com
+# saídas do código compilado para o interpretador (estouro de inteiro, erros, tipos que mudam,
+# `pare` e `retorne` no meio de laços, recursão profunda). A saída tem de ser a mesma da
+# implementação de referência, com o JIT ligado ou não (os testes rodam com GALO_JIT=sempre).
+
+# ---------------------------------------------------------------- laços com números
+função soma_faixas(n)
+    defina s como 0
+    para i de 1 até n faça
+        s += i
+    fim
+    para i de n até 1 passo -2 faça
+        s -= i
+    fim
+    para i de 0 até n passo 7 faça
+        s += i * 2
+    fim
+    repita n vezes
+        s += 1
+    fim
+    repita 0 vezes
+        s += 1000
+    fim
+    defina k como 0
+    enquanto k < n faça
+        k += 3
+    fim
+    retorne s + k
+fim
+mostre "faixas", soma_faixas(3000), soma_faixas(1), soma_faixas(0)
+
+função decimais(n)
+    defina x como 0.0
+    defina y como 1.0
+    para i de 1 até n faça
+        x = x + 1.0 / i
+        y = y * 1.0001
+        se x > 1000.0 então
+            x = 0.0
+        fim
+    fim
+    retorne [x, y, 2.0 * n / 3, n / 2, 7 // 2, -7 // 2, 7 % 3, -7 % 3, 7.5 // 2]
+fim
+mostre "decimais", decimais(2000)
+
+# estouro de 64 bits no meio do laço: vira inteiro grande e o laço continua
+função cresce(n)
+    defina x como 1
+    defina passos como 0
+    para i de 1 até n faça
+        x = x * 3
+        passos += 1
+    fim
+    retorne [x, passos, tipo(x)]
+fim
+mostre "cresce", cresce(30), cresce(100)
+
+função fatorial_laco(n)
+    defina f como 1
+    para i de 2 até n faça
+        f *= i
+    fim
+    retorne f
+fim
+mostre "fatorial", fatorial_laco(25)
+defina soma_f como 0
+para i de 1 até 1500 faça
+    soma_f += fatorial_laco(i % 30)
+fim
+mostre "soma fatoriais", soma_f
+
+# ---------------------------------------------------------------- pare, continue, retorne
+função primeiro_maior(lista, limite)
+    para cada x em lista faça
+        se x > limite então
+            retorne x
+        fim
+    fim
+    retorne nulo
+fim
+defina grande como []
+para i de 1 até 2000 faça
+    adicionar(grande, (i * 37) % 1001)
+fim
+mostre "primeiro maior", primeiro_maior(grande, 990), primeiro_maior(grande, 5000)
+
+função conta_pulando(n)
+    defina c como 0
+    para i de 1 até n faça
+        se i % 3 == 0 então
+            continue
+        fim
+        se i > n - 5 então
+            pare
+        fim
+        c += 1
+    fim
+    retorne c
+fim
+mostre "pulando", conta_pulando(3000)
+
+função busca_aninhada(n)
+    para i de 1 até n faça
+        para j de 1 até n faça
+            se i * j == 391 então
+                retorne [i, j]
+            fim
+        fim
+    fim
+    retorne nulo
+fim
+mostre "aninhada", busca_aninhada(60)
+
+# ---------------------------------------------------------------- erros dentro de laços
+função divisoes(n)
+    defina r como []
+    para i de -2 até n faça
+        tente
+            adicionar(r, 100 // i)
+        capture erro
+            adicionar(r, erro.mensagem)
+        fim
+    fim
+    retorne r
+fim
+defina d como divisoes(1200)
+mostre "divisões", d[1], d[2], d[3], d[4], tamanho(d)
+
+função estoura_decimal(n)
+    defina x como 1.0
+    tente
+        para i de 1 até n faça
+            x = x * 1e10
+        fim
+    capture erro
+        retorne erro.mensagem
+    fim
+    retorne x
+fim
+mostre "estouro decimal", estoura_decimal(2000)
+tente
+    mostre 1e308 * 10 > 1e308
+capture erro
+    mostre "infinito", erro.código
+fim
+
+função indice_fora(lista)
+    defina s como 0
+    para i de 1 até tamanho(lista) + 1 faça
+        s += lista[i]
+    fim
+    retorne s
+fim
+tente
+    mostre indice_fora([1, 2, 3])
+capture erro
+    mostre "índice fora", erro.mensagem
+fim
+
+# ---------------------------------------------------------------- tipos que mudam
+função dobra(x)
+    retorne x + x
+fim
+defina acumulado como 0
+para i de 1 até 2000 faça
+    acumulado += dobra(i)
+fim
+mostre "dobra int", acumulado
+defina textos como ""
+para i de 1 até 50 faça
+    textos = dobra("ab")
+fim
+mostre "dobra texto", textos, dobra(1.25), dobra([1]), dobra(9223372036854775807)
+
+função mistura(n)
+    defina v como 0
+    para i de 1 até n faça
+        se i == n / 2 então
+            v = v + 0.5
+        senão
+            v = v + 1
+        fim
+    fim
+    retorne v
+fim
+mostre "mistura", mistura(3000)
+
+# ---------------------------------------------------------------- listas e registros
+registro Ponto(x, y)
+
+função pontos(n)
+    defina ps como []
+    para i de 1 até n faça
+        adicionar(ps, Ponto(i, i * 2.5))
+    fim
+    defina sx como 0
+    defina sy como 0.0
+    para cada p em ps faça
+        sx += p.x
+        sy += p.y
+        p.x = p.x + 1
+    fim
+    retorne [sx, sy, ps[1].x, ps[-1].y]
+fim
+mostre "pontos", pontos(1500)
+
+função matriz(n)
+    defina m como nova_lista(n, nulo)
+    para i de 1 até n faça
+        m[i] = nova_lista(n, 0)
+        para j de 1 até n faça
+            m[i][j] = i * j
+        fim
+    fim
+    defina tr como 0
+    para i de 1 até n faça
+        tr += m[i][i]
+    fim
+    retorne tr
+fim
+mostre "matriz", matriz(40)
+
+# a lista muda enquanto é percorrida (o `para cada` vê a lista do começo)
+função percorre_mudando(n)
+    defina l como [1, 2, 3]
+    defina vistos como 0
+    para cada x em l faça
+        adicionar(l, x)
+        vistos += 1
+    fim
+    para i de 1 até n faça
+        l[1] = i
+    fim
+    retorne [vistos, tamanho(l), l[1]]
+fim
+mostre "mudando", percorre_mudando(2000)
+
+# uma lista que passa a guardar a si mesma (ciclo) dentro de um laço compilado
+função ciclo(n)
+    defina a como []
+    defina b como [a]
+    para i de 1 até n faça
+        a = [b]
+        b = [a]
+    fim
+    retorne tamanho(b)
+fim
+mostre "ciclo", ciclo(2000)
+
+# ---------------------------------------------------------------- chamadas
+função fib(n)
+    se n < 2 então
+        retorne n
+    fim
+    retorne fib(n - 1) + fib(n - 2)
+fim
+mostre "fib", fib(20)
+
+função ack(m, n)
+    se m == 0 então
+        retorne n + 1
+    fim
+    se n == 0 então
+        retorne ack(m - 1, 1)
+    fim
+    retorne ack(m - 1, ack(m, n - 1))
+fim
+mostre "ack", ack(2, 300)
+
+função par(n)
+    se n == 0 então
+        retorne verdadeiro
+    fim
+    retorne impar(n - 1)
+fim
+função impar(n)
+    se n == 0 então
+        retorne falso
+    fim
+    retorne par(n - 1)
+fim
+mostre "par/ímpar", par(3000), impar(3001)
+
+# recursão mais funda que o limite de chamadas compiladas aninhadas
+função soma_rec(n)
+    se n == 0 então
+        retorne 0
+    fim
+    retorne n + soma_rec(n - 1)
+fim
+mostre "soma recursiva", soma_rec(30000)
+
+função falha_funda(n)
+    se n == 0 então
+        retorne 1 // 0
+    fim
+    retorne falha_funda(n - 1) + 1
+fim
+tente
+    mostre falha_funda(2000)
+capture erro
+    mostre "falha funda", erro.mensagem, erro.linha
+fim
+
+função sem_fim(n)
+    retorne sem_fim(n + 1) + 1
+fim
+tente
+    mostre sem_fim(0)
+capture erro
+    mostre "sem fim", erro.código
+fim
+
+# padrões, nomeados, funções internas que chamam código GALO
+função soma_padrao(a, b = 10)
+    retorne a + b
+fim
+defina tp como 0
+para i de 1 até 1500 faça
+    tp += soma_padrao(i)
+    tp += soma_padrao(i, b: 1)
+fim
+mostre "padrões", tp
+
+defina quadrados como mapear([1, 2, 3, 4], função(x) retorne x * x fim)
+mostre "mapear", quadrados
+defina total_mapas como 0
+para i de 1 até 1200 faça
+    total_mapas += tamanho(filtrar([1, 2, 3, 4, 5, 6], função(x) retorne x % 2 == 0 fim))
+fim
+mostre "filtrar", total_mapas
+
+# variável capturada e alterada dentro de um laço compilado
+função contador()
+    defina c como 0
+    função mais()
+        c += 1
+        retorne c
+    fim
+    retorne mais
+fim
+defina conta como contador()
+defina ultimo como 0
+para i de 1 até 2500 faça
+    ultimo = conta()
+fim
+mostre "contador", ultimo
+
+# a função global muda no meio do laço
+função f_a(x)
+    retorne x + 1
+fim
+função f_b(x)
+    retorne x * 2
+fim
+defina atual como f_a
+defina rs como 0
+para i de 1 até 2000 faça
+    se i == 1000 então
+        atual = f_b
+    fim
+    rs += atual(i)
+fim
+mostre "troca", rs
+
+# globais lidas e escritas no laço
+defina g_total como 0
+função acumula(n)
+    para i de 1 até n faça
+        g_total += i
+    fim
+fim
+acumula(3000)
+acumula(10)
+mostre "globais", g_total
+
+# ---------------------------------------------------------------- textos e mapas
+função monta(n)
+    defina partes como []
+    para i de 1 até n faça
+        adicionar(partes, "item {i}: {i * 1.5}")
+    fim
+    retorne juntar(partes, ";")
+fim
+defina m como monta(1500)
+mostre "monta", tamanho(m), fatia(m, 1, 40)
+
+função conta_letras(t)
+    defina c como {}
+    para cada letra em t faça
+        se letra em c então
+            c[letra] = c[letra] + 1
+        senão
+            c[letra] = 1
+        fim
+    fim
+    retorne c
+fim
+defina cl como conta_letras("abracadabra" * 200)
+mostre "letras", cl["a"], cl["b"], cl["r"], tamanho(chaves(cl))
+
+função pares_de(lista)
+    defina s como 0
+    para cada i, x em lista faça
+        s += i * x
+    fim
+    retorne s
+fim
+mostre "pares", pares_de(grande)
+
+mostre "fim do jit"

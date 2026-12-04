@@ -28,6 +28,9 @@ ctrlc = "3.5.3"
 unicode-general-category = "1.1.0"
 unicode_names2 = "4.0.0"
 rustyline = { version = "19.0.0", default-features = false }
+cranelift-codegen = { version = "0.138.0", default-features = false, features = ["std", "host-arch"] }
+cranelift-frontend = { version = "0.138.0", default-features = false, features = ["std"] }
+cranelift-native = "0.138.0"
 
 [profile.release]
 opt-level = 3

@@ -10,6 +10,7 @@ mod editores;
 mod erros;
 mod exata;
 mod interrupcao;
+mod jit;
 mod lsp;
 mod nomes;
 mod num;

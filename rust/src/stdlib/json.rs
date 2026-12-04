@@ -268,6 +268,7 @@ fn escrever_valor(v: &Valor, caminho: &Caminho, vistos: &mut Vec<usize>, ind: Op
                 match v {
                     Valor::Lista(l) => {
                         let itens = l.itens.borrow();
+                        let itens = itens.valores();
                         if itens.is_empty() {
                             out.push_str("[]");
                             return Ok(());

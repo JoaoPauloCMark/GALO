@@ -272,6 +272,23 @@ class TestMaquinaNativaIgual(unittest.TestCase):
                 with open(os.path.join(esperado, nome + ".saida"), encoding="utf-8") as f:
                     self.assertEqual(r.stdout, f.read())
 
+    def test_conformidade_com_e_sem_jit(self):
+        """Os programas de tests/conformidade dão a mesma saída na referência e na nativa, com o
+        código compilado (JIT) desligado e forçado (GALO_JIT=sempre: compila tudo na primeira
+        chamada ou volta de laço, então todo caminho passa pelo código compilado)."""
+        pasta = os.path.join(RAIZ, "tests", "conformidade")
+        env_py = dict(os.environ, GALO_SEM_COR="1", PYTHONIOENCODING="utf-8")
+        env_py["PYTHONPATH"] = RAIZ + os.pathsep + env_py.get("PYTHONPATH", "")
+        for arq in sorted(glob.glob(os.path.join(pasta, "*.galo"))):
+            ref = subprocess.run([sys.executable, "-m", "galo", "executar", arq], capture_output=True, text=True,
+                                 encoding="utf-8", cwd=RAIZ, env=env_py, timeout=600)
+            for modo in ("0", "sempre"):
+                with self.subTest(programa=os.path.basename(arq), jit=modo):
+                    nat = subprocess.run([GALO_RUST, "executar", arq], capture_output=True, text=True,
+                                         encoding="utf-8", cwd=RAIZ, timeout=120,
+                                         env=dict(os.environ, GALO_SEM_COR="1", GALO_JIT=modo))
+                    self.assertEqual((nat.returncode, nat.stdout), (ref.returncode, ref.stdout), nat.stderr[-2000:])
+
 
 @unittest.skipUnless(DISPONIVEL, "o executável nativo (rust/target/release/galo) não foi compilado")
 class TestBytecodeNativo(unittest.TestCase):

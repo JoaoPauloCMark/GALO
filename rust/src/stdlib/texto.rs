@@ -100,6 +100,7 @@ fn juntar(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
         Valor::Lista(l) => l.itens.borrow(),
         _ => unreachable!(),
     };
+    let itens = itens.valores();
     // um texto só, do tamanho certo (os itens que não são texto entram pela forma de `mostre`)
     let mut tam = sep.len() * itens.len().saturating_sub(1);
     for x in itens.iter() {
@@ -254,9 +255,9 @@ fn fatia(_vm: &mut Vm, a: &[Valor]) -> Res<Valor> {
         Valor::Lista(l) => {
             let itens = l.itens.borrow();
             let (x, y) = limites_fatia(itens.len(), &a[1], fim);
-            let v = if x < y { itens[x..y].to_vec() } else { Vec::new() };
+            let v = if x < y { itens.fatia(x, y) } else { crate::valores::Vetor::default() };
             drop(itens);
-            Ok(Valor::lista(v))
+            Ok(Valor::lista_de(v))
         }
         _ => unreachable!(),
     }

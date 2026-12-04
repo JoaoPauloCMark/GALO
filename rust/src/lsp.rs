@@ -98,7 +98,7 @@ fn de_valor(v: &Valor) -> J {
         Valor::Grande(g) => J::Num(g.to_string()),
         Valor::Dec(x) => J::Num(crate::num::repr_decimal(*x)),
         Valor::Texto(t) => J::Texto(t.s.to_string()),
-        Valor::Lista(l) => J::Lista(l.itens.borrow().iter().map(de_valor).collect()),
+        Valor::Lista(l) => J::Lista(l.itens.borrow().iter().map(|v| de_valor(&v)).collect()),
         Valor::Mapa(m) => J::Objeto(m.m.borrow().itens().iter().map(|(k, v)| (crate::valores::display(k).unwrap_or_default(), de_valor(v))).collect()),
         _ => J::Nulo,
     }
@@ -403,7 +403,7 @@ impl Servidor {
                 let uri = txt(&campo(&campo(&params, "textDocument"), "uri"));
                 if let Valor::Lista(l) = campo(&params, "contentChanges") {
                     if let Some(ultima) = l.itens.borrow().last() {
-                        self.docs.insert(uri.clone(), txt(&campo(ultima, "text")));
+                        self.docs.insert(uri.clone(), txt(&campo(&ultima, "text")));
                     }
                 }
                 self.publicar(&uri);

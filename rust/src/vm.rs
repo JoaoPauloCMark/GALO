@@ -72,6 +72,10 @@ pub struct Vm {
     pub aninhamento: usize,
     /// Estado das bibliotecas (servidor web, bancos de dados...).
     pub extras: Mapa_<&'static str, Box<dyn std::any::Any>>,
+    /// Erro de uma função de apoio do código compilado (ver `jit`).
+    pub jit_erro: Option<Falha>,
+    /// Chamadas entre funções compiladas em andamento (cada uma usa a pilha do Rust).
+    pub jit_aninhamento: usize,
 }
 
 fn vazio_cells() -> Rc<[Rc<Celula>]> {
@@ -107,6 +111,8 @@ impl Vm {
             base_dir: std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| ".".into()),
             aninhamento: 0,
             extras: novo_hashmap(),
+            jit_erro: None,
+            jit_aninhamento: 0,
         }
     }
 
@@ -308,7 +314,7 @@ impl Vm {
     /// Prepara um quadro para a função `c`, cujos `n` argumentos já estão na pilha logo depois
     /// da posição `fnpos` (a posição da própria função).
     #[inline]
-    fn new_frame(&mut self, c: Rc<Closure>, fnpos: usize, n: usize) -> Res<()> {
+    pub(crate) fn new_frame(&mut self, c: Rc<Closure>, fnpos: usize, n: usize) -> Res<()> {
         let co = &c.code;
         let nparams = co.params.len();
         let base = fnpos + 1;
@@ -489,7 +495,7 @@ impl Vm {
     }
 
     /// Remove os quadros a partir de `n` (e os blocos `tente` que pertenciam a eles).
-    fn cortar_quadros(&mut self, n: usize) {
+    pub(crate) fn cortar_quadros(&mut self, n: usize) {
         self.frames.truncate(n);
         while self.tratadores.last().map_or(false, |t| t.quadro >= n) {
             self.tratadores.pop();
@@ -516,10 +522,26 @@ impl Vm {
         false
     }
 
+    /// Continua a execução depois de um erro no quadro do topo (vindo do código compilado):
+    /// procura o `tente` como `executar` e segue, ou devolve o erro.
+    pub(crate) fn continuar_com_erro(&mut self, f: Falha, stop: usize) -> Res<Valor> {
+        match f {
+            Falha::Erro(mut e) => {
+                self.attach(&mut e);
+                if self.unwind(&e, stop) {
+                    self.executar(stop)
+                } else {
+                    Err(Falha::Erro(e))
+                }
+            }
+            outra => Err(outra),
+        }
+    }
+
     /// Executa até o quadro `stop` retornar.
     pub fn executar(&mut self, stop: usize) -> Res<Valor> {
         loop {
-            match self.rodar(stop) {
+            match self.rodar::<false>(stop) {
                 Ok(v) => return Ok(v),
                 Err(Falha::Erro(mut e)) => {
                     self.attach(&mut e);
@@ -637,8 +659,11 @@ impl Vm {
         }
     }
 
-    /// O laço principal: roda até o quadro `stop` retornar ou um erro acontecer.
-    fn rodar(&mut self, stop: usize) -> Res<Valor> {
+    /// O laço principal: roda até o quadro `stop` retornar ou um erro acontecer. Com `P`, os quadros
+    /// das funções na janela de anotação do JIT (`EstadoJit::coleta`) rodam o código sem fusões e
+    /// anotam o tipo do resultado das leituras (listas, campos, chamadas, globais...); sem `P`, o
+    /// compilador tira essas partes.
+    fn rodar<const P: bool>(&mut self, stop: usize) -> Res<Valor> {
         let mut fi: usize;
         let mut base: usize;
         let mut code: &Codigo;
@@ -654,6 +679,31 @@ impl Vm {
         // depois dele, sp e pb são relidos (recarga!), porque o Vec pode ter crescido e mudado de lugar.
         let mut sp: usize = self.pilha.len();
         let mut pb: *mut Valor = self.pilha.as_mut_ptr();
+        // com P: tipos vistos na função do quadro atual (nulo se ela não está anotando)
+        let mut perf: *mut u8 = std::ptr::null_mut();
+        // anota o tipo do valor `v` como resultado da instrução `k` (e `lento`: precisou do caminho
+        // geral, como um mapa em vez de lista)
+        macro_rules! anotar {
+            ($k:expr, $v:expr) => {
+                if P && !perf.is_null() {
+                    let etq = *($v as *const Valor as *const u64);
+                    *perf.add($k) |= 1u8 << etq.min(4);
+                }
+            };
+            ($k:expr, $v:expr, lento) => {
+                if P && !perf.is_null() {
+                    let etq = *($v as *const Valor as *const u64);
+                    *perf.add($k) |= (1u8 << etq.min(4)) | 32;
+                }
+            };
+        }
+        macro_rules! anotar_lento {
+            ($k:expr) => {
+                if P && !perf.is_null() {
+                    *perf.add($k) |= 32;
+                }
+            };
+        }
         // posição (em u32) da instrução atual no código do quadro
         macro_rules! pc {
             () => {
@@ -718,7 +768,12 @@ impl Vm {
                 #[allow(unused_unsafe)]
                 let f: &Closure = unsafe { solto(&*q.func) };
                 code = &f.code;
-                ins0 = code.rapido().as_ptr();
+                if P {
+                    perf = code.jit.coleta();
+                    ins0 = if perf.is_null() { code.rapido().as_ptr() } else { code.code.as_ptr() };
+                } else {
+                    ins0 = code.rapido().as_ptr();
+                }
                 #[allow(unused_unsafe)]
                 {
                     ip = unsafe { ins0.add(q.pc) };
@@ -763,6 +818,111 @@ impl Vm {
                     }
                 }
             };
+        }
+
+        // Fim do quadro atual com o valor `v` (o `retorne`, depois da conferência do tipo).
+        macro_rules! retornar {
+            ($v:expr) => {{
+                let v = $v;
+                // campo a campo (ver o push do quadro em CALL)
+                let nq = self.frames.len() - 1;
+                let q = self.frames.as_ptr().add(nq);
+                let f_func: Rc<Closure> = std::ptr::read(std::ptr::addr_of!((*q).func));
+                let f_inicio: usize = (*q).inicio;
+                self.frames.set_len(nq);
+                if let Some(t) = self.tratadores.last() {
+                    // `retorne` dentro de um `tente`: o bloco deixa de valer
+                    if t.quadro >= fi {
+                        self.cortar_quadros(fi);
+                    }
+                }
+                encolher!(f_inicio + 1);
+                // embaixo dos argumentos está o lugar da função chamada (nulo, se ela passou
+                // para o quadro): o resultado fica nele
+                sp = f_inicio;
+                {
+                    let lugar = &mut *pb.add(sp);
+                    if !lugar.trivial() {
+                        std::ptr::drop_in_place(lugar);
+                    }
+                }
+                if self.frames.len() == stop {
+                    sinc!();
+                    return Ok(v);
+                }
+                push!(v);
+                carregar!();
+                // resultado da chamada (a instrução antes do pc de quem chamou)
+                anotar!(pc!() / 2 - 1, topo!());
+                drop(f_func);
+            }};
+        }
+
+        // Entra no código compilado (ver `jit`) na instrução atual do quadro; ao voltar, o quadro
+        // continua de onde o código compilado parou (ou o erro segue como os do interpretador).
+        // Se a função compilada retornou e quem chamou também está compilado, entra nele.
+        macro_rules! jit {
+            () => {{
+                self.frames.get_unchecked_mut(fi).pc = pc!();
+                sinc!();
+                let mut r = crate::jit::aquecer(self, fi, pc!());
+                loop {
+                    match r {
+                        crate::jit::Resultado::NaoEntrou => {
+                            if P {
+                                // a janela de anotação pode ter acabado
+                                carregar!();
+                            }
+                            break;
+                        }
+                        crate::jit::Resultado::Saiu => {
+                            recarga!();
+                            carregar!();
+                            break;
+                        }
+                        crate::jit::Resultado::Erro(e) => {
+                            recarga!();
+                            return Err(e);
+                        }
+                        crate::jit::Resultado::Perfilar => {
+                            if P {
+                                // já anotando: o quadro passa ao código sem fusões
+                                carregar!();
+                                break;
+                            }
+                            // roda este quadro (e o que ele chamar) no modo que anota, até ele
+                            // retornar
+                            let r = self.rodar::<true>(fi);
+                            recarga!();
+                            match r {
+                                Ok(v) => {
+                                    if self.frames.len() == stop {
+                                        sinc!();
+                                        return Ok(v);
+                                    }
+                                    push!(v);
+                                    carregar!();
+                                    break;
+                                }
+                                Err(e) => return Err(e),
+                            }
+                        }
+                        crate::jit::Resultado::Retornou(v) => {
+                            recarga!();
+                            retornar!(v);
+                            if !code.jit.compilado() {
+                                break;
+                            }
+                            self.frames.get_unchecked_mut(fi).pc = pc!();
+                            sinc!();
+                            r = crate::jit::entrar(self, fi, pc!());
+                        }
+                    }
+                }
+            }};
+        }
+        if ip == ins0 && code.jit.quente() {
+            unsafe { jit!() };
         }
 
         macro_rules! t {
@@ -954,7 +1114,7 @@ impl Vm {
                         (Valor::Lista(l), Valor::Int(k)) => {
                             let itens = l.itens.borrow();
                             if *k > 0 && (*k as usize) <= itens.len() {
-                                let x = &itens[*k as usize - 1];
+                                let i = *k as usize - 1;
                                 // `se lista[i] == nulo` (ou !=): compara no lugar e desvia, sem
                                 // copiar o item para a pilha
                                 if *ip.add(4) == op::CONST
@@ -962,11 +1122,11 @@ impl Vm {
                                     && (*ip.add(6) == op::EQ || *ip.add(6) == op::NE)
                                     && matches!(code.consts.get_unchecked(*ip.add(5) as usize), Const::V(Valor::Nulo))
                                 {
-                                    let r = matches!(x, Valor::Nulo) == (*ip.add(6) == op::EQ);
+                                    let r = itens.eh_nulo(i) == (*ip.add(6) == op::EQ);
                                     ip = if r { ip.add(10) } else { ins0.add(*ip.add(9) as usize) };
                                     continue;
                                 }
-                                Some(x.copia())
+                                Some(itens.item(i))
                             } else {
                                 None
                             }
@@ -1016,6 +1176,7 @@ impl Vm {
                             _ => None,
                         };
                         if let Some(v) = campo {
+                            anotar!(pc!() / 2, &v);
                             ip = ip.add(2);
                             push!(v);
                             continue;
@@ -1042,6 +1203,7 @@ impl Vm {
                     } else {
                         push!(v);
                     }
+                    anotar!(pc!() / 2 - 1, topo!());
                 }
                 op::JUMP_IF_FALSE => match pop!() {
                     Valor::Bool(false) => ip = ins0.add(arg),
@@ -1053,6 +1215,11 @@ impl Vm {
                 op::JUMP => {
                     if arg < pc!() {
                         conferir!();
+                        if code.jit.quente() {
+                            ip = ins0.add(arg);
+                            jit!();
+                            continue;
+                        }
                     }
                     ip = ins0.add(arg);
                 }
@@ -1082,6 +1249,7 @@ impl Vm {
                             _ => None,
                         };
                         if let Some(v) = proximo {
+                            anotar!(pc!() / 2 - 1, &v);
                             if *ip == op::STORE_LOCAL {
                                 let local = *ip.add(1) as usize;
                                 ip = ip.add(2);
@@ -1112,7 +1280,10 @@ impl Vm {
                         _ => erro!(Falha::Interna("FOR_ITER sem iterador".into())),
                     };
                     match r {
-                        Proximo::Um(v) => push!(v),
+                        Proximo::Um(v) => {
+                            anotar!(pc!() / 2 - 1, &v);
+                            push!(v)
+                        }
                         Proximo::Fim => {
                             pop!();
                             ip = ins0.add(arg);
@@ -1269,11 +1440,19 @@ impl Vm {
                                 fi += 1;
                                 base = fnpos + 1;
                                 code = &f.code;
-                                ins0 = e.ins.as_ptr();
+                                if P {
+                                    perf = code.jit.coleta();
+                                    ins0 = if perf.is_null() { e.ins.as_ptr() } else { code.code.as_ptr() };
+                                } else {
+                                    ins0 = e.ins.as_ptr();
+                                }
                                 ip = ins0;
                                 lig = &f.lig;
                                 cells = &f.cells;
                                 conferir!();
+                                if code.jit.quente() {
+                                    jit!();
+                                }
                                 continue;
                             }
                             sinc!();
@@ -1295,6 +1474,7 @@ impl Vm {
                             encolher!(fnpos);
                             let r = t!(r);
                             push!(r);
+                            anotar!(pc!() / 2 - 1, topo!());
                         }
                         Valor::Nativa(_) => {
                             // tira a função e os argumentos da pilha movendo os bytes (sem clonar a
@@ -1326,6 +1506,7 @@ impl Vm {
                             }
                             let r = t!(r);
                             push!(r);
+                            anotar!(pc!() / 2 - 1, topo!());
                         }
                         f => {
                             let f = f.clone();
@@ -1371,35 +1552,10 @@ impl Vm {
                             }
                         }
                     }
-                    // campo a campo (ver o push do quadro em CALL)
-                    let nq = self.frames.len() - 1;
-                    let q = self.frames.as_ptr().add(nq);
-                    let f_func: Rc<Closure> = std::ptr::read(std::ptr::addr_of!((*q).func));
-                    let f_inicio: usize = (*q).inicio;
-                    self.frames.set_len(nq);
-                    if let Some(t) = self.tratadores.last() {
-                        // `retorne` dentro de um `tente`: o bloco deixa de valer
-                        if t.quadro >= fi {
-                            self.cortar_quadros(fi);
-                        }
+                    retornar!(v);
+                    if code.jit.compilado() {
+                        jit!();
                     }
-                    encolher!(f_inicio + 1);
-                    // embaixo dos argumentos está o lugar da função chamada (nulo, se ela passou
-                    // para o quadro): o resultado fica nele
-                    sp = f_inicio;
-                    {
-                        let lugar = &mut *pb.add(sp);
-                        if !lugar.trivial() {
-                            std::ptr::drop_in_place(lugar);
-                        }
-                    }
-                    if self.frames.len() == stop {
-                        sinc!();
-                        return Ok(v);
-                    }
-                    push!(v);
-                    carregar!();
-                    drop(f_func);
                 }
                 op::INDEX => {
                     let i = pop!();
@@ -1408,7 +1564,7 @@ impl Vm {
                         (Valor::Lista(l), Valor::Int(k)) => {
                             let itens = l.itens.borrow();
                             if *k > 0 && (*k as usize) <= itens.len() {
-                                Some(itens[*k as usize - 1].copia())
+                                Some(itens.item(*k as usize - 1))
                             } else {
                                 None
                             }
@@ -1417,6 +1573,17 @@ impl Vm {
                         (Valor::Mapa(m), k) => m.m.borrow().obter_ref(k).map(|v| v.copia()),
                         _ => None,
                     };
+                    if P && !perf.is_null() {
+                        match (&rapido, &*o) {
+                            (Some(v), Valor::Lista(_)) => anotar!(pc!() / 2 - 1, v),
+                            (Some(v), _) => anotar!(pc!() / 2 - 1, v, lento),
+                            (None, _) => anotar_lento!(pc!() / 2 - 1),
+                        }
+                        // bits 6 e 7: lista compacta ou geral (ver `Vetor`)
+                        if let Valor::Lista(l) = &*o {
+                            *perf.add(pc!() / 2 - 1) |= if l.itens.borrow().geral() { 128 } else { 64 };
+                        }
+                    }
                     if let Some(v) = rapido {
                         // caminho rápido: só a referência da coleção e o índice saem da pilha
                         match std::mem::replace(topo!(), v) {
@@ -1435,14 +1602,21 @@ impl Vm {
                     let v = pop!();
                     let i = pop!();
                     let obj = pop!();
+                    if P && !perf.is_null() {
+                        if let Valor::Lista(l) = &obj {
+                            *perf.add(pc!() / 2 - 1) |= if l.itens.borrow().geral() { 128 } else { 64 };
+                        }
+                    }
                     if let (Valor::Lista(l), Valor::Int(k)) = (&obj, &i) {
                         let k = *k;
                         l.recebe(&v);
                         let mut itens = l.itens.borrow_mut();
                         if k > 0 && (k as usize) <= itens.len() {
-                            let antigo = std::mem::replace(&mut itens[k as usize - 1], v);
+                            let antigo = itens.gravar(k as usize - 1, v);
                             drop(itens);
-                            descartar(antigo);
+                            if let Some(antigo) = antigo {
+                                descartar(antigo);
+                            }
                             // o índice é um inteiro; da lista, só a referência sai da pilha
                             std::mem::forget(i);
                             if let Valor::Lista(l) = obj {
@@ -1451,6 +1625,7 @@ impl Vm {
                             continue;
                         }
                     }
+                    anotar_lento!(pc!() / 2 - 1);
                     if let Valor::Mapa(m) = &obj {
                         // mapa[chave] = valor, sem copiar a chave
                         let r = m.por(i, v);
@@ -1468,6 +1643,7 @@ impl Vm {
                     if let Valor::SemValor = v {
                         erro!(falha("G318", format!("'{}' foi usada antes de receber um valor.", code.local_names[arg])));
                     }
+                    anotar!(pc!() / 2 - 1, &v);
                     push!(v);
                 }
                 op::LOAD_FREE => {
@@ -1479,6 +1655,7 @@ impl Vm {
                             "A função foi chamada antes de a variável ser definida.",
                         ));
                     }
+                    anotar!(pc!() / 2 - 1, &v);
                     push!(v);
                 }
                 op::STORE_CELL => {
@@ -1642,11 +1819,17 @@ impl Vm {
                 op::BUILD_LIST => {
                     // move os `arg` valores do topo da pilha para a lista nova (sem o Drain)
                     let inicio = sp - arg;
-                    let mut itens: Vec<Valor> = Vec::with_capacity(arg);
-                    std::ptr::copy_nonoverlapping(pb.add(inicio), itens.as_mut_ptr(), arg);
-                    itens.set_len(arg);
+                    let lista = if arg > 0 && matches!(&*pb.add(inicio), Valor::Int(_) | Valor::Dec(_) | Valor::Bool(_)) {
+                        // talvez compacta (todos do mesmo tipo simples)
+                        Valor::lista_de(crate::valores::Vetor::da_memoria(pb.add(inicio), arg))
+                    } else {
+                        let mut itens: Vec<Valor> = Vec::with_capacity(arg);
+                        std::ptr::copy_nonoverlapping(pb.add(inicio), itens.as_mut_ptr(), arg);
+                        itens.set_len(arg);
+                        Valor::lista(itens)
+                    };
                     sp = inicio;
-                    push!(Valor::lista(itens));
+                    push!(lista);
                 }
                 op::BUILD_MAP => {
                     let inicio = sp - 2 * arg;
@@ -1701,6 +1884,7 @@ impl Vm {
                         _ => None,
                     };
                     if let Some(v) = rapido {
+                        anotar!(pc!() / 2 - 1, &v);
                         atribuir(topo!(), v);
                         continue;
                     }
@@ -1738,6 +1922,7 @@ impl Vm {
                             }),
                     };
                     push!(r);
+                    anotar!(pc!() / 2 - 1, topo!());
                 }
                 op::SET_FIELD => {
                     let v = pop!();
@@ -1988,6 +2173,7 @@ impl Vm {
                         ctor,
                         methods,
                         gc: Rastro::novo(),
+                        tem_tipos: info.specs.iter().any(|s| s.is_some()) as u64,
                     });
                     crate::coletor::rastrear_tipo(&t);
                     push!(Valor::Tipo(t));
@@ -2252,7 +2438,7 @@ fn metodo_de(r: &Rc<Registro>, f: &Valor) -> Valor {
 }
 
 /// Marca, no cache de campos, que a posição guardada é a de um método.
-const CACHE_METODO: u32 = 1 << 31;
+pub(crate) const CACHE_METODO: u32 = 1 << 31;
 
 fn module_get(m: &Modulo, name: &str, key: &str) -> Res<Valor> {
     if !m.exporta(key) {

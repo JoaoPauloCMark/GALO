@@ -378,6 +378,8 @@ macro_rules! sai_do_registro {
 }
 sai_do_registro!(Lista, Mapa, Registro, Celula, Closure, Metodo, TipoRegistro);
 
+// `repr(C)` (aqui, em `Itens` e em `Registro`): o código compilado (jit) lê os itens direto.
+#[repr(C)]
 pub struct Lista {
     pub itens: RefCell<Itens>,
     /// Uma lista só de valores simples (textos, números...) não aponta para nenhum contêiner e
@@ -396,34 +398,399 @@ impl Lista {
     }
 }
 
+/// Os itens de uma lista. Listas só de inteiros, só de decimais ou só de booleanos ficam
+/// compactas (8, 8 e 1 byte por item, sem contagem de referências), o que o interpretador e o
+/// código compilado (jit) aproveitam; um item de outro tipo torna a lista geral (`generalizar`),
+/// de uma vez. Para quem usa a lista, nada muda: os itens são sempre `Valor`.
+#[derive(Clone)]
+#[repr(C, u64)]
+pub enum Vetor {
+    Valores(Vec<Valor>),
+    Inteiros(Vec<i64>),
+    Decimais(Vec<f64>),
+    Booleanos(Vec<bool>),
+}
+
+impl Default for Vetor {
+    fn default() -> Vetor {
+        Vetor::Valores(Vec::new())
+    }
+}
+
+/// Itens de um `Vetor`, um a um (cópias).
+pub enum VetorIter<'a> {
+    Valores(std::slice::Iter<'a, Valor>),
+    Inteiros(std::slice::Iter<'a, i64>),
+    Decimais(std::slice::Iter<'a, f64>),
+    Booleanos(std::slice::Iter<'a, bool>),
+}
+
+impl Iterator for VetorIter<'_> {
+    type Item = Valor;
+    #[inline]
+    fn next(&mut self) -> Option<Valor> {
+        match self {
+            VetorIter::Valores(i) => i.next().map(Valor::copia),
+            VetorIter::Inteiros(i) => i.next().map(|&x| Valor::Int(x)),
+            VetorIter::Decimais(i) => i.next().map(|&x| Valor::Dec(x)),
+            VetorIter::Booleanos(i) => i.next().map(|&x| Valor::Bool(x)),
+        }
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let n = match self {
+            VetorIter::Valores(i) => i.len(),
+            VetorIter::Inteiros(i) => i.len(),
+            VetorIter::Decimais(i) => i.len(),
+            VetorIter::Booleanos(i) => i.len(),
+        };
+        (n, Some(n))
+    }
+}
+
+impl ExactSizeIterator for VetorIter<'_> {}
+
+impl DoubleEndedIterator for VetorIter<'_> {
+    fn next_back(&mut self) -> Option<Valor> {
+        match self {
+            VetorIter::Valores(i) => i.next_back().map(Valor::copia),
+            VetorIter::Inteiros(i) => i.next_back().map(|&x| Valor::Int(x)),
+            VetorIter::Decimais(i) => i.next_back().map(|&x| Valor::Dec(x)),
+            VetorIter::Booleanos(i) => i.next_back().map(|&x| Valor::Bool(x)),
+        }
+    }
+}
+
+impl Vetor {
+    /// Lista geral (os itens como estão).
+    pub fn de_valores(v: Vec<Valor>) -> Vetor {
+        Vetor::Valores(v)
+    }
+    /// Lista compacta se todos os itens forem do mesmo tipo simples (inteiro, decimal ou
+    /// booleano); senão, geral.
+    pub fn compacto(v: Vec<Valor>) -> Vetor {
+        match v.first() {
+            Some(Valor::Int(_)) if v.iter().all(|x| matches!(x, Valor::Int(_))) => {
+                Vetor::Inteiros(v.iter().map(|x| if let Valor::Int(i) = x { *i } else { 0 }).collect())
+            }
+            Some(Valor::Dec(_)) if v.iter().all(|x| matches!(x, Valor::Dec(_))) => {
+                Vetor::Decimais(v.iter().map(|x| if let Valor::Dec(f) = x { *f } else { 0.0 }).collect())
+            }
+            Some(Valor::Bool(_)) if v.iter().all(|x| matches!(x, Valor::Bool(_))) => {
+                Vetor::Booleanos(v.iter().map(|x| matches!(x, Valor::Bool(true))).collect())
+            }
+            _ => Vetor::Valores(v),
+        }
+    }
+    /// Move `n` valores a partir de `p` para um vetor novo (compacto se forem todos do mesmo
+    /// tipo simples).
+    ///
+    /// # Safety
+    /// `p..p+n` são valores válidos, que passam a ser do vetor (quem chama não os libera).
+    pub unsafe fn da_memoria(p: *const Valor, n: usize) -> Vetor {
+        let s = std::slice::from_raw_parts(p, n);
+        match s.first() {
+            Some(Valor::Int(_)) if s.iter().all(|x| matches!(x, Valor::Int(_))) => {
+                Vetor::Inteiros(s.iter().map(|x| if let Valor::Int(i) = x { *i } else { 0 }).collect())
+            }
+            Some(Valor::Dec(_)) if s.iter().all(|x| matches!(x, Valor::Dec(_))) => {
+                Vetor::Decimais(s.iter().map(|x| if let Valor::Dec(f) = x { *f } else { 0.0 }).collect())
+            }
+            Some(Valor::Bool(_)) if s.iter().all(|x| matches!(x, Valor::Bool(_))) => {
+                Vetor::Booleanos(s.iter().map(|x| matches!(x, Valor::Bool(true))).collect())
+            }
+            _ => {
+                let mut v: Vec<Valor> = Vec::with_capacity(n);
+                std::ptr::copy_nonoverlapping(p, v.as_mut_ptr(), n);
+                v.set_len(n);
+                Vetor::Valores(v)
+            }
+        }
+    }
+    /// `n` cópias de `v` (compacta quando `v` é inteiro, decimal ou booleano).
+    pub fn repetido(n: usize, v: &Valor) -> Vetor {
+        match v {
+            Valor::Int(i) => Vetor::Inteiros(vec![*i; n]),
+            Valor::Dec(f) => Vetor::Decimais(vec![*f; n]),
+            Valor::Bool(b) => Vetor::Booleanos(vec![*b; n]),
+            _ => Vetor::Valores(vec![v.clone(); n]),
+        }
+    }
+    #[inline]
+    pub fn len(&self) -> usize {
+        match self {
+            Vetor::Valores(v) => v.len(),
+            Vetor::Inteiros(v) => v.len(),
+            Vetor::Decimais(v) => v.len(),
+            Vetor::Booleanos(v) => v.len(),
+        }
+    }
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    /// Cópia do item `i` (0 é o primeiro).
+    #[inline]
+    pub fn get(&self, i: usize) -> Option<Valor> {
+        match self {
+            Vetor::Valores(v) => v.get(i).map(Valor::copia),
+            Vetor::Inteiros(v) => v.get(i).map(|&x| Valor::Int(x)),
+            Vetor::Decimais(v) => v.get(i).map(|&x| Valor::Dec(x)),
+            Vetor::Booleanos(v) => v.get(i).map(|&x| Valor::Bool(x)),
+        }
+    }
+    /// Cópia do item `i`, sem conferir o limite.
+    ///
+    /// # Safety
+    /// `i < self.len()`.
+    #[inline(always)]
+    pub unsafe fn item(&self, i: usize) -> Valor {
+        match self {
+            Vetor::Valores(v) => v.get_unchecked(i).copia(),
+            Vetor::Inteiros(v) => Valor::Int(*v.get_unchecked(i)),
+            Vetor::Decimais(v) => Valor::Dec(*v.get_unchecked(i)),
+            Vetor::Booleanos(v) => Valor::Bool(*v.get_unchecked(i)),
+        }
+    }
+    /// O item `i` (que precisa existir) é nulo?
+    #[inline]
+    pub fn eh_nulo(&self, i: usize) -> bool {
+        matches!(self, Vetor::Valores(v) if matches!(v[i], Valor::Nulo))
+    }
+    pub fn first(&self) -> Option<Valor> {
+        self.get(0)
+    }
+    pub fn last(&self) -> Option<Valor> {
+        self.len().checked_sub(1).and_then(|i| self.get(i))
+    }
+    pub fn iter(&self) -> VetorIter<'_> {
+        match self {
+            Vetor::Valores(v) => VetorIter::Valores(v.iter()),
+            Vetor::Inteiros(v) => VetorIter::Inteiros(v.iter()),
+            Vetor::Decimais(v) => VetorIter::Decimais(v.iter()),
+            Vetor::Booleanos(v) => VetorIter::Booleanos(v.iter()),
+        }
+    }
+    pub fn to_vec(&self) -> Vec<Valor> {
+        match self {
+            Vetor::Valores(v) => v.to_vec(),
+            _ => self.iter().collect(),
+        }
+    }
+    /// Os itens como `Valor` (emprestados se a lista é geral; copiados se é compacta).
+    pub fn valores(&self) -> std::borrow::Cow<'_, [Valor]> {
+        match self {
+            Vetor::Valores(v) => std::borrow::Cow::Borrowed(v.as_slice()),
+            _ => std::borrow::Cow::Owned(self.iter().collect()),
+        }
+    }
+    /// Pode guardar algum contêiner (lista, mapa...)? As compactas não.
+    pub fn geral(&self) -> bool {
+        matches!(self, Vetor::Valores(_))
+    }
+    /// Torna a lista geral (os itens viram `Valor`).
+    pub fn generalizar(&mut self) {
+        if !self.geral() {
+            let v = self.to_vec();
+            *self = Vetor::Valores(v);
+        }
+    }
+    /// O vetor de `Valor` da lista (que passa a ser geral), para mudanças quaisquer.
+    pub fn valores_mut(&mut self) -> &mut Vec<Valor> {
+        self.generalizar();
+        match self {
+            Vetor::Valores(v) => v,
+            _ => unreachable!(),
+        }
+    }
+    /// Prepara para receber `v`: uma lista vazia adota o tipo compacto de `v`; uma compacta de
+    /// outro tipo vira geral.
+    #[inline]
+    fn acomodar(&mut self, v: &Valor) {
+        let ok = match (&*self, v) {
+            (Vetor::Valores(x), _) => {
+                if x.is_empty() && x.capacity() == 0 {
+                    match v {
+                        Valor::Int(_) => *self = Vetor::Inteiros(Vec::new()),
+                        Valor::Dec(_) => *self = Vetor::Decimais(Vec::new()),
+                        Valor::Bool(_) => *self = Vetor::Booleanos(Vec::new()),
+                        _ => {}
+                    }
+                }
+                true
+            }
+            (Vetor::Inteiros(_), Valor::Int(_)) | (Vetor::Decimais(_), Valor::Dec(_)) | (Vetor::Booleanos(_), Valor::Bool(_)) => true,
+            _ => false,
+        };
+        if !ok {
+            self.generalizar();
+        }
+    }
+    pub fn push(&mut self, v: Valor) {
+        self.acomodar(&v);
+        match (self, v) {
+            (Vetor::Valores(x), v) => x.push(v),
+            (Vetor::Inteiros(x), Valor::Int(i)) => x.push(i),
+            (Vetor::Decimais(x), Valor::Dec(f)) => x.push(f),
+            (Vetor::Booleanos(x), Valor::Bool(b)) => x.push(b),
+            _ => unreachable!(),
+        }
+    }
+    pub fn insert(&mut self, i: usize, v: Valor) {
+        self.acomodar(&v);
+        match (self, v) {
+            (Vetor::Valores(x), v) => x.insert(i, v),
+            (Vetor::Inteiros(x), Valor::Int(n)) => x.insert(i, n),
+            (Vetor::Decimais(x), Valor::Dec(f)) => x.insert(i, f),
+            (Vetor::Booleanos(x), Valor::Bool(b)) => x.insert(i, b),
+            _ => unreachable!(),
+        }
+    }
+    pub fn remove(&mut self, i: usize) -> Valor {
+        match self {
+            Vetor::Valores(x) => x.remove(i),
+            Vetor::Inteiros(x) => Valor::Int(x.remove(i)),
+            Vetor::Decimais(x) => Valor::Dec(x.remove(i)),
+            Vetor::Booleanos(x) => Valor::Bool(x.remove(i)),
+        }
+    }
+    /// Grava `v` no item `i` (que precisa existir). Devolve o item antigo quando ele pode precisar
+    /// ser liberado (lista geral), para quem chama liberar depois de soltar o empréstimo.
+    #[inline(always)]
+    pub fn gravar(&mut self, i: usize, v: Valor) -> Option<Valor> {
+        // (nas compactas, `v` é trivial: `forget` evita a liberação genérica)
+        match (&mut *self, &v) {
+            (Vetor::Valores(x), _) => Some(std::mem::replace(&mut x[i], v)),
+            (Vetor::Inteiros(x), Valor::Int(n)) => {
+                x[i] = *n;
+                std::mem::forget(v);
+                None
+            }
+            (Vetor::Decimais(x), Valor::Dec(f)) => {
+                x[i] = *f;
+                std::mem::forget(v);
+                None
+            }
+            (Vetor::Booleanos(x), Valor::Bool(b)) => {
+                x[i] = *b;
+                std::mem::forget(v);
+                None
+            }
+            _ => Some(self.trocar(i, v)),
+        }
+    }
+    /// Troca o item `i` por `v` (que precisa existir) e devolve o antigo.
+    #[inline]
+    pub fn trocar(&mut self, i: usize, v: Valor) -> Valor {
+        match (&mut *self, &v) {
+            (Vetor::Valores(x), _) => return std::mem::replace(&mut x[i], v),
+            (Vetor::Inteiros(x), Valor::Int(n)) => {
+                let a = Valor::Int(std::mem::replace(&mut x[i], *n));
+                std::mem::forget(v);
+                return a;
+            }
+            (Vetor::Decimais(x), Valor::Dec(f)) => {
+                let a = Valor::Dec(std::mem::replace(&mut x[i], *f));
+                std::mem::forget(v);
+                return a;
+            }
+            (Vetor::Booleanos(x), Valor::Bool(b)) => {
+                let a = Valor::Bool(std::mem::replace(&mut x[i], *b));
+                std::mem::forget(v);
+                return a;
+            }
+            _ => {}
+        }
+        std::mem::replace(&mut self.valores_mut()[i], v)
+    }
+    pub fn clear(&mut self) {
+        *self = Vetor::Valores(Vec::new());
+    }
+    pub fn truncate(&mut self, n: usize) {
+        match self {
+            Vetor::Valores(x) => x.truncate(n),
+            Vetor::Inteiros(x) => x.truncate(n),
+            Vetor::Decimais(x) => x.truncate(n),
+            Vetor::Booleanos(x) => x.truncate(n),
+        }
+    }
+    pub fn reverse(&mut self) {
+        match self {
+            Vetor::Valores(x) => x.reverse(),
+            Vetor::Inteiros(x) => x.reverse(),
+            Vetor::Decimais(x) => x.reverse(),
+            Vetor::Booleanos(x) => x.reverse(),
+        }
+    }
+    /// Junta os itens de `outro` no fim.
+    pub fn extend_from(&mut self, outro: &Vetor) {
+        match (&mut *self, outro) {
+            (Vetor::Inteiros(x), Vetor::Inteiros(y)) => x.extend_from_slice(y),
+            (Vetor::Decimais(x), Vetor::Decimais(y)) => x.extend_from_slice(y),
+            (Vetor::Booleanos(x), Vetor::Booleanos(y)) => x.extend_from_slice(y),
+            _ => {
+                if self.is_empty() && !outro.geral() {
+                    *self = outro.clone();
+                } else {
+                    self.valores_mut().extend(outro.iter());
+                }
+            }
+        }
+    }
+    /// Os itens de `a` a `b` (sem `b`), com a mesma representação.
+    pub fn fatia(&self, a: usize, b: usize) -> Vetor {
+        match self {
+            Vetor::Valores(x) => Vetor::Valores(x[a..b].to_vec()),
+            Vetor::Inteiros(x) => Vetor::Inteiros(x[a..b].to_vec()),
+            Vetor::Decimais(x) => Vetor::Decimais(x[a..b].to_vec()),
+            Vetor::Booleanos(x) => Vetor::Booleanos(x[a..b].to_vec()),
+        }
+    }
+}
+
 /// Os itens de uma lista, com cópia sob demanda. O `para cada` percorre um instantâneo da lista
 /// (mudanças dentro do laço não alteram as voltas). Em vez de copiar a lista inteira no começo,
 /// o laço passa o vetor para um `Rc` compartilhado (uma vez) e guarda uma referência; só uma
 /// escrita *durante* o laço faz a cópia (`Rc::make_mut` no `DerefMut`). Listas que nunca são
-/// percorridas ficam com o vetor solto, sem a alocação do `Rc`. Ler é igual a ler o `Vec`.
+/// percorridas ficam com o vetor solto, sem a alocação do `Rc`. Ler é igual a ler o `Vetor`.
+///
+/// As quatro primeiras variantes são as do `Vetor`, com o mesmo layout (`repr(C, u64)`: o tipo em
+/// 8 bytes e o conteúdo depois): um `Itens` próprio é lido como `Vetor` sem conversão, e a lista
+/// não fica maior por ter dois tipos.
+#[repr(C, u64)]
 pub enum Itens {
-    Proprio(Vec<Valor>),
-    Compartilhado(Rc<Vec<Valor>>),
+    Valores(Vec<Valor>),
+    Inteiros(Vec<i64>),
+    Decimais(Vec<f64>),
+    Booleanos(Vec<bool>),
+    Compartilhado(Rc<Vetor>),
 }
+
+const _: () = assert!(std::mem::size_of::<Itens>() == std::mem::size_of::<Vetor>());
+const _: () = assert!(std::mem::align_of::<Itens>() == std::mem::align_of::<Vetor>());
 
 impl Default for Itens {
     fn default() -> Itens {
-        Itens::Proprio(Vec::new())
+        Itens::Valores(Vec::new())
     }
 }
 
 impl Itens {
     pub fn novo(v: Vec<Valor>) -> Itens {
-        Itens::Proprio(v)
+        Itens::Valores(v)
+    }
+    pub fn de(v: Vetor) -> Itens {
+        // SAFETY: mesmo tamanho e layout; as variantes 0 a 3 são as mesmas
+        unsafe { std::mem::transmute::<Vetor, Itens>(v) }
     }
     /// Instantâneo para percorrer (não copia os itens).
-    pub fn instantaneo(&mut self) -> Rc<Vec<Valor>> {
-        if let Itens::Proprio(v) = self {
-            *self = Itens::Compartilhado(Rc::new(std::mem::take(v)));
+    pub fn instantaneo(&mut self) -> Rc<Vetor> {
+        if !matches!(self, Itens::Compartilhado(_)) {
+            let v = std::mem::take(&mut **self);
+            *self = Itens::Compartilhado(Rc::new(v));
         }
         match self {
             Itens::Compartilhado(rc) => rc.clone(),
-            Itens::Proprio(_) => unreachable!(),
+            _ => unreachable!(),
         }
     }
     /// Algum laço ainda percorre este mesmo vetor?
@@ -433,22 +800,36 @@ impl Itens {
 }
 
 impl std::ops::Deref for Itens {
-    type Target = Vec<Valor>;
+    type Target = Vetor;
     #[inline(always)]
-    fn deref(&self) -> &Vec<Valor> {
+    fn deref(&self) -> &Vetor {
         match self {
-            Itens::Proprio(v) => v,
             Itens::Compartilhado(rc) => rc,
+            // SAFETY: variantes 0 a 3, com o layout das do Vetor
+            _ => unsafe { &*(self as *const Itens as *const Vetor) },
         }
     }
 }
 
 impl std::ops::DerefMut for Itens {
     #[inline(always)]
-    fn deref_mut(&mut self) -> &mut Vec<Valor> {
-        match self {
-            Itens::Proprio(v) => v,
-            Itens::Compartilhado(rc) => Rc::make_mut(rc),
+    fn deref_mut(&mut self) -> &mut Vetor {
+        // nenhum laço percorre mais o instantâneo: volta a ser próprio (sem copiar)
+        if matches!(self, Itens::Compartilhado(rc) if Rc::strong_count(rc) == 1 && Rc::weak_count(rc) == 0) {
+            if let Itens::Compartilhado(rc) = std::mem::take(self) {
+                *self = match Rc::try_unwrap(rc) {
+                    Ok(v) => Itens::de(v),
+                    Err(rc) => Itens::Compartilhado(rc),
+                };
+            }
+        }
+        let p = self as *mut Itens;
+        // SAFETY: como no Deref; um Vetor gravado aqui é um Itens válido (variantes 0 a 3)
+        unsafe {
+            match &mut *p {
+                Itens::Compartilhado(rc) => Rc::make_mut(rc),
+                _ => &mut *(p as *mut Vetor),
+            }
         }
     }
 }
@@ -797,6 +1178,8 @@ pub struct Celula {
 /// thread só e nunca guarda referências para dentro do vetor enquanto executa outro código.
 pub struct Globais {
     valores: std::cell::UnsafeCell<Vec<Valor>>,
+    /// Endereço atual do vetor de valores (o código compilado lê as globais por ele).
+    pub buf: Cell<*mut Valor>,
     pub indice: RefCell<Mapa_<String, usize>>,
     /// Nome como foi escrito na definição (para o REPL).
     pub nomes: RefCell<Vec<String>>,
@@ -806,6 +1189,7 @@ impl Globais {
     pub fn novas() -> Rc<Globais> {
         Rc::new(Globais {
             valores: std::cell::UnsafeCell::new(Vec::new()),
+            buf: Cell::new(std::ptr::null_mut()),
             indice: RefCell::new(novo_hashmap()),
             nomes: RefCell::new(Vec::new()),
         })
@@ -836,7 +1220,11 @@ impl Globais {
             return i;
         }
         let i = self.len();
-        unsafe { (&mut *self.valores.get()).push(Valor::SemValor) };
+        unsafe {
+            let vals = &mut *self.valores.get();
+            vals.push(Valor::SemValor);
+            self.buf.set(vals.as_mut_ptr());
+        }
         self.nomes.borrow_mut().push(chave.to_string());
         self.indice.borrow_mut().insert(chave.to_string(), i);
         i
@@ -921,6 +1309,9 @@ pub struct TipoRegistro {
     /// chave canônica -> Closure (primeiro parâmetro: eu), na ordem da declaração
     pub methods: Vec<(String, Valor)>,
     pub gc: Rastro,
+    /// Algum campo tem tipo anotado (gravar exige conferir; o código compilado usa a função de
+    /// apoio).
+    pub tem_tipos: u64,
 }
 
 /// Próximo identificador de tipo de registro (começa em 1: 0 marca cache vazio).
@@ -941,6 +1332,7 @@ impl TipoRegistro {
     }
 }
 
+#[repr(C)]
 pub struct Registro {
     pub tipo: Rc<TipoRegistro>,
     pub valores: RefCell<Vec<Valor>>,
@@ -1060,7 +1452,9 @@ pub fn objeto_setter(obj: &Rc<Objeto>, nome: &str, s: impl Fn(&mut crate::vm::Vm
 
 // ---------------------------------------------------------------- iteradores (internos)
 
+// `repr(C, u64)`: o código compilado (jit) lê e grava os campos de `Faixa` direto na caixa.
 #[derive(Clone)]
+#[repr(C, u64)]
 pub enum Iterador {
     Faixa { atual: i64, fim: i64, passo: i64, acabou: bool },
     FaixaGrande { atual: BigInt, fim: BigInt, passo: BigInt },
@@ -1068,9 +1462,9 @@ pub enum Iterador {
     Geral { a: Valor, b: Valor, passo: Valor, k: i64, tolerancia: f64 },
     Itens { itens: Vec<Valor>, pos: usize },
     /// Lista: percorre o instantâneo compartilhado (ver `Itens`).
-    Lista { itens: Rc<Vec<Valor>>, pos: usize },
+    Lista { itens: Rc<Vetor>, pos: usize },
     /// Lista com posição (`para cada i, x em lista`).
-    ListaPares { itens: Rc<Vec<Valor>>, pos: usize },
+    ListaPares { itens: Rc<Vetor>, pos: usize },
     Pares { itens: Vec<(Valor, Valor)>, pos: usize },
 }
 
@@ -1155,13 +1549,23 @@ impl Valor {
         Valor::Texto(Texto::novo(c.to_string()))
     }
     pub fn lista(itens: Vec<Valor>) -> Valor {
-        let rastrear = itens.iter().any(Valor::eh_conteiner);
+        Valor::lista_de(Vetor::Valores(itens))
+    }
+    /// Lista compacta quando os itens são todos inteiros, todos decimais ou todos booleanos.
+    pub fn lista_compacta(itens: Vec<Valor>) -> Valor {
+        Valor::lista_de(Vetor::compacto(itens))
+    }
+    pub fn lista_de(itens: Vetor) -> Valor {
+        let rastrear = match &itens {
+            Vetor::Valores(v) => v.iter().any(Valor::eh_conteiner),
+            _ => false,
+        };
         // os campos vão direto para a memória do Rc (montar a Lista antes e copiá-la inteira
         // fazia o processador esperar as gravações recentes: ver `Valor`)
         let mut l = Rc::<Lista>::new_uninit();
         let l = unsafe {
             let p = Rc::get_mut(&mut l).unwrap_unchecked().as_mut_ptr();
-            std::ptr::addr_of_mut!((*p).itens).write(RefCell::new(Itens::novo(itens)));
+            std::ptr::addr_of_mut!((*p).itens).write(RefCell::new(Itens::de(itens)));
             std::ptr::addr_of_mut!((*p).gc).write(Rastro::novo());
             l.assume_init()
         };
@@ -1467,7 +1871,7 @@ fn repr_em(v: &Valor, vistos: &mut Vec<usize>, out: &mut String, prof: usize) ->
             }
             vistos.push(id);
             out.push('[');
-            let itens = l.itens.borrow().clone();
+            let itens = l.itens.borrow().to_vec();
             for (i, x) in itens.iter().enumerate() {
                 if i > 0 {
                     out.push_str(", ");
@@ -1598,7 +2002,7 @@ fn equals_em(a: &Valor, b: &Valor, vistos: &mut Vec<(usize, usize)>, prof: usize
             if Rc::ptr_eq(x, y) {
                 return Ok(true);
             }
-            let (ix, iy) = (x.itens.borrow().clone(), y.itens.borrow().clone());
+            let (ix, iy) = (x.itens.borrow().to_vec(), y.itens.borrow().to_vec());
             if ix.len() != iy.len() {
                 return Ok(false);
             }
