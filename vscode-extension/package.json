@@ -2,7 +2,7 @@
   "name": "galo-linguagem",
   "displayName": "GALO — Linguagem de Programação",
   "description": "Suporte à linguagem GALO: realce de sintaxe, autoindentação, snippets, diagnósticos via LSP e comandos para executar e compilar programas (inclusive servidores web e código para o navegador).",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "publisher": "galo",
   "license": "MIT",
   "engines": {

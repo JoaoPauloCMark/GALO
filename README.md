@@ -312,7 +312,7 @@ aleatórias comparadas entre as duas VMs. As funções matemáticas (`seno`, `lo
 fracionárias...) são corretamente arredondadas pela própria GALO e conferidas contra uma referência
 de 60 dígitos: dão os mesmos bits no Python, no Chrome, no Edge, no Firefox e no WebKit.
 
-## Limitações desta versão (0.3)
+## Limitações desta versão (0.4)
 
 * Não há tipos genéricos (`lista de Tarefa`), herança entre registros nem `async/await` (o navegador
   usa funções de retorno em `buscar`).
@@ -320,22 +320,32 @@ de 60 dígitos: dão os mesmos bits no Python, no Chrome, no Edge, no Firefox e 
   por processo (mais de 6.000 pedidos/s medidos numa rota JSON simples com o executável nativo); não
   há HTTPS, WebSockets nem *upload* multipart embutidos; o banco é SQLite.
 * O parser reporta o primeiro erro de sintaxe de cada arquivo (os erros semânticos são todos listados).
-* Desempenho: o executável nativo fica no nível do CPython 3.13, mais rápido em laços numéricos e
-  um pouco mais lento em chamadas de função e em textos/mapas (veja a tabela abaixo). Não há
-  compilação para código de máquina (JIT); a implementação de referência em Python é 30 a 60 vezes
-  mais lenta que a nativa.
+* Desempenho: o executável nativo compila para código de máquina (JIT, com o Cranelift) as
+  funções e laços que mais rodam. Em contas e laços fica no nível do Node.js ou melhor; ainda fica
+  atrás em programas que alocam muitos objetos pequenos (árvores binárias) e em textos e mapas
+  (k-nucleotídeo). A implementação de referência em Python é dezenas a centenas de vezes mais
+  lenta que a nativa: ela é a referência de comportamento, não de desempenho.
 
-Tempos em segundos, mesma máquina, mesmos programas (`fib(27)` recursivo; laço de 3 milhões de
-iterações com `%`; crivo de Eratóstenes até 1 milhão; contagem de 300 mil palavras num mapa; 40 mil
-passos de 5 corpos com registros e decimais):
+Tempos em milissegundos na suíte de `benchmarks/` (mediana de 5 execuções do processo inteiro, um
+núcleo, AMD Ryzen 7 5825U; a página https://joaopaulocmark.github.io/GALO/benchmarks traz também
+C, C++, Rust e Ruby, o pico de memória e a GALO em cada versão):
 
-| Programa | GALO nativa | GALO (referência em Python) | Python 3.13 |
-|----------|------------:|----------------------------:|------------:|
-| fib | 0,070 | 5,0 | 0,038 |
-| laço | 0,19 | 12,2 | 0,54 |
-| crivo | 0,49 | 17,0 | 0,46 |
-| palavras | 0,17 | 3,3 | 0,12 |
-| corpos | 0,63 | 33,2 | 0,59 |
+| Teste | GALO 0.4.0 | Python 3.13 | Node.js 26 | Go 1.27 |
+|-------|-----------:|------------:|-----------:|--------:|
+| fib (recursão) | 57 | 199 | 70 | 10 |
+| árvores binárias | 374 | 539 | 191 | 151 |
+| fannkuch | 89 | 1.179 | 96 | 34 |
+| n-corpos | 68 | 459 | 78 | 10 |
+| norma espectral | 28 | 238 | 77 | 5,2 |
+| mandelbrot | 24 | 290 | 71 | 11 |
+| crivo | 42 | 431 | 107 | 12 |
+| k-nucleotídeo | 523 | 435 | 459 | 138 |
+| dígitos de pi | 56 | 63 | 155 | 33 |
+| expressões regulares | 61 | 197 | 115 | 312 |
+| JSON | 100 | 145 | 119 | 88 |
+| contagem de palavras | 214 | 201 | 267 | 133 |
+| ordenação | 64 | 376 | 458 | 71 |
+| partida | 3,3 | 19 | 50 | 2,3 |
 
 ## Licença
 
